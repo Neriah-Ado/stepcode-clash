@@ -1,0 +1,52 @@
+---
+name: vpn-ops
+description: 本机 VPN 运维方法：查看连接中心、诊断后端与配置、在预检和确认后连接或断开 VPN。涉及 VPN 状态或连接故障时使用。
+---
+
+# vpn-ops — 本机 VPN 运维
+
+工具由 MCP server `step-vpn` 提供。插件只调用系统已配置的 VPN，不实现 VPN 协议本身。
+
+## 安全红线
+
+<!-- VPN-SAFETY-START -->
+```json
+{
+  "dangerous": ["vpn_connect", "vpn_disconnect"],
+  "rule": "先 vpn_plan → 展示目标与命令 → 用户明确确认 → confirm=true；禁止静默执行",
+  "credentials": "不接受、不打印、不保存账号、密码、令牌、证书或私钥",
+  "network": "不发起外部网络请求，不监听端口，不把 stdio 桥接为 TCP/HTTP",
+  "scope": "仅本机系统 VPN；不修改代理，不绕过网络策略"
+}
+```
+<!-- VPN-SAFETY-END -->
+
+## 标准流程
+
+1. `vpn_status` 看后端、活动连接和配置数量。
+2. `vpn_profiles` 找准确配置名；名称可能包含空格，不要自行改写。
+3. `vpn_doctor` 定位后端缺失、无配置、未连接或代理环境变量。
+4. 需要连接/断开时先 `vpn_plan`，展示预检卡片。
+5. 用户确认后才执行；执行后以 `vpn_status` 复核实际状态。
+
+## 平台速查
+
+| 平台 | 后端 | 配置入口 |
+| --- | --- | --- |
+| Windows | PowerShell `Get-VpnConnection` + `rasdial` | 设置 → 网络和 Internet → VPN |
+| Linux | `nmcli` | NetworkManager 连接编辑器 / `nmcli connection show` |
+| macOS | `scutil --nc` | 系统设置 → 网络 → VPN |
+
+## 代理与 VPN 分层
+
+- VPN 决定流量走哪条网络路径；HTTP/HTTPS 代理决定应用层请求如何到达目标。
+- Step Code 官方支持 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`，代理选择按协议变量 → `ALL_PROXY` → 全局 `~/.stepcode/config.toml` 的 `httpProxy` 回退；不支持 SOCKS/PAC。
+- 原生插件不能修改 Step 父进程代理。默认生成会话级启动片段；只有用户明确要求持久化时才给全局配置建议。
+- `/proxy status` 只读；`/proxy plan` 不写文件；`/proxy test` 才会发起一次显式网络请求。
+
+## 故障处理
+
+- **后端缺失**：按工具返回的安装/设置指引处理，不裸报错。
+- **配置名找不到**：先列配置，复制完整名称；不要猜。
+- **命令超时**：可能等待账号、证书或授权；到系统 VPN 客户端完成一次连接并保存凭据。
+- **代理与 VPN**：二者是两层机制；插件只报告代理变量名，不修改代理值。

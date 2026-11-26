@@ -1,0 +1,11 @@
+{
+  "name": "stepcode-clash",
+  "description": "Step Code 本机 VPN 与代理插件市场：step-vpn 提供 VPN 连接中心、代理诊断、配置计划与显式测速。",
+  "plugins": [
+    {
+      "name": "step-vpn",
+      "description": "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/proxy 状态/会话级配置计划/显式测速；支持 Windows/Linux/macOS，凭据由系统管理。",
+      "source": "./plugins/step-vpn"
+    }
+  ]
+}

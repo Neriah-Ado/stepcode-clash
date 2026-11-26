@@ -1,0 +1,49 @@
+id: step-vpn
+name: Step VPN
+description: "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/vpn-doctor 诊断、/proxy 状态/配置计划/显式测速；原生插件不修改父进程代理"
+form: hybrid
+priority: P1
+effort: M
+status: done
+manifest: step.plugin.json
+requires_env: []
+verify:
+  - "连接/断开未传 confirm 时只返回预检，不调用系统写操作"
+  - "执行前校验目标必须是已识别的 VPN 配置，Linux/macOS 非 VPN 配置被过滤"
+  - "输出永不包含代理原始 URL、环境变量值、账号密码或私钥；后端错误输出做常见凭据脱敏"
+  - "Windows/Linux/macOS 后端缺失时给出安装或系统设置指引"
+  - "node --test plugins/step-vpn/tests/vpn.test.mjs plugins/step-vpn/tests/proxy.test.mjs 全部通过"
+  - "代理状态只读；配置计划不写文件、不修改当前 Step Code 进程"
+  - "代理测速仅在显式 confirm 后发起一次请求，超时 1..15 秒，不输出响应体；私网目标默认拦截"
+versions:
+  - version: "1.0.0"
+    type: major
+    theme: 安全易用的本机 VPN 与 Step Code 代理中心
+    status: done
+    tasks:
+      - id: VP-100-1
+        title: 实现跨平台 VPN 状态/配置/诊断核心逻辑
+        done: true
+      - id: VP-100-2
+        title: 实现 stdio MCP 工具与显式确认门禁
+        done: true
+      - id: VP-100-3
+        title: 实现 /vpn、/vpn-doctor、/proxy 与 vpn-ops 技能
+        done: true
+      - id: VP-100-4
+        title: 实现代理状态、配置计划、测速与安全脱敏
+        done: true
+      - id: VP-100-5
+        title: 补齐 README、CHANGELOG、市场索引与自动化测试
+        done: true
+    acceptance:
+      - "状态与诊断命令只读，不发起外部网络请求"
+      - "连接/断开先展示目标与命令，确认后才执行"
+      - "配置名非法时不触达系统命令"
+      - "三大平台后端均可用测试缝验证"
+      - "代理配置计划不写盘、不修改父进程；测速需 confirm 且默认拦截私网"
+      - "MCP structuredContent 不包含代理原始 URL 或认证信息"
+    risks:
+      - "系统 VPN 客户端可能弹出账号、证书或授权窗口；超时后需在系统客户端手动完成"
+      - "不同系统语言下 rasdial/scutil 文本解析可能需后续适配"
+      - "MCP 子进程默认看不到 Step 主进程代理环境变量，因此状态以全局配置和 MCP 可见环境为准"
