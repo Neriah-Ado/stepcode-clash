@@ -1,6 +1,6 @@
 id: step-vpn
 name: Step VPN
-description: "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/vpn-doctor 诊断、/proxy 状态/配置计划/显式测速；原生插件不修改父进程代理"
+description: "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/vpn-doctor 诊断、/proxy 状态/配置计划/显式测速/Clash 文件导入/内置浏览器代理；原生插件不修改父进程代理或系统代理"
 form: hybrid
 priority: P1
 effort: M
@@ -12,10 +12,37 @@ verify:
   - "执行前校验目标必须是已识别的 VPN 配置，Linux/macOS 非 VPN 配置被过滤"
   - "输出永不包含代理原始 URL、环境变量值、账号密码或私钥；后端错误输出做常见凭据脱敏"
   - "Windows/Linux/macOS 后端缺失时给出安装或系统设置指引"
-  - "node --test plugins/step-vpn/tests/vpn.test.mjs plugins/step-vpn/tests/proxy.test.mjs 全部通过"
+  - "node --test plugins/step-vpn/tests/vpn.test.mjs plugins/step-vpn/tests/proxy.test.mjs plugins/step-vpn/tests/clash.test.mjs plugins/step-vpn/tests/browser-proxy.test.mjs 全部通过"
   - "代理状态只读；配置计划不写文件、不修改当前 Step Code 进程"
   - "代理测速仅在显式 confirm 后发起一次请求，超时 1..15 秒，不输出响应体；私网目标默认拦截"
+  - "Clash 导入默认 dry-run；确认后写 profiles.yaml 与 profiles/<uid>.yaml，保留备份且不自动切换"
+  - "内置浏览器代理仅覆盖 playwright__playwright MCP，不修改 Windows 系统代理"
 versions:
+  - version: "1.1.0"
+    type: minor
+    theme: Windows ZIP 导入、Clash 文件导入与内置浏览器代理
+    status: done
+    tasks:
+      - id: VP-110-1
+        title: 修正 skills 目录声明并补充桌面端 ZIP 导入兼容
+        done: true
+      - id: VP-110-2
+        title: 实现 Clash YAML/JSON 预览、备份与确认导入
+        done: true
+      - id: VP-110-3
+        title: 实现 Playwright MCP 官方代理环境变量与冲突保护
+        done: true
+      - id: VP-110-4
+        title: 补充许可证、打包脚本、文档与53项自动化测试
+        done: true
+    acceptance:
+      - "step.plugin.json 的 skills 条目均为包含 SKILL.md 的目录"
+      - "ZIP 仅包含一个插件根目录，不超过 32 MiB / 64 MiB / 6000 文件限制"
+      - "proxy_import 默认只读预览，确认后写 profiles.yaml 与 profiles/<uid>.yaml 并保留备份"
+      - "系统代理关闭时内置浏览器仍可通过插件代理访问外网"
+      - "插件不修改 Windows 系统代理注册表"
+      - "已有自定义 playwright__playwright 配置时不会覆盖"
+      - "含凭据代理不会注入浏览器环境变量"
   - version: "1.0.0"
     type: major
     theme: 安全易用的本机 VPN 与 Step Code 代理中心

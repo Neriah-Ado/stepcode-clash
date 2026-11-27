@@ -1,0 +1,13 @@
+{
+  "name": "stepcode-clash",
+  "version": "1.1.0",
+  "private": true,
+  "description": "StepCode local VPN and proxy plugin marketplace",
+  "scripts": {
+    "test": "node --test plugins/step-vpn/tests/vpn.test.mjs plugins/step-vpn/tests/proxy.test.mjs plugins/step-vpn/tests/clash.test.mjs plugins/step-vpn/tests/browser-proxy.test.mjs",
+    "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-plugin.ps1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

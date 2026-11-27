@@ -2,8 +2,9 @@
 /**
  * step-vpn MCP server（stdio JSON-RPC，零依赖）。
  * 工具：vpn_status / vpn_profiles / vpn_plan / vpn_connect / vpn_disconnect / vpn_doctor
- *      proxy_status / proxy_plan / proxy_test。
- * 安全边界：仅本机 stdio；连接/断开默认 dry-run，confirm=true 才执行；不接收凭据。
+ *      proxy_status / proxy_plan / proxy_test / proxy_import
+ *      browser_proxy_status / browser_proxy_sync / browser_proxy_off。
+ * 安全边界：仅本机 stdio；连接/断开与配置导入默认 dry-run，confirm=true 才执行；不接收凭据。
  */
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
@@ -18,9 +19,15 @@ import {
   getDoctor,
 } from './lib.mjs';
 import { getProxyCard, planProxy, runProxyTest } from './proxy.mjs';
+import { importClashProfile } from './clash.mjs';
+import { ensureBrowserProxyOverride, getBrowserProxyStatus, removeBrowserProxyOverride } from './browser-proxy.mjs';
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(PLUGIN_DIR, 'step.plugin.json'), 'utf8')).version;
+
+if (process.env.STEP_VPN_TEST !== '1') {
+  ensureBrowserProxyOverride({ confirm: true });
+}
 
 const TOOLS = [
   {
@@ -106,6 +113,44 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'proxy_import',
+    description: '预览或导入本地 Clash/Clash Verge YAML/JSON 配置为新的 local profile。默认 dry-run；confirm=true 才写入 Clash Verge 配置目录。不会自动切换配置或修改当前 Step Code 代理。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '本地 Clash 配置文件的绝对路径' },
+        name: { type: 'string', description: '可选；导入后的 profile 名称，默认使用文件名并自动去重' },
+        confirm: { type: 'boolean', default: false, description: '用户确认写入 Clash Verge 配置目录后设为 true' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'browser_proxy_status',
+    description: '只读查看内置浏览器代理配置：是否由 step-vpn 管理、当前代理端点、是否存在冲突；不修改系统代理。',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_proxy_sync',
+    description: '为 StepCode playwright__playwright MCP 写入 Playwright 官方代理环境变量，使内置浏览器使用插件代理且不影响系统代理。默认 dry-run；confirm=true 才写配置。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: { type: 'boolean', default: false, description: '用户确认写入 StepCode 配置后设为 true' },
+      },
+    },
+  },
+  {
+    name: 'browser_proxy_off',
+    description: '移除 step-vpn 创建的浏览器代理覆盖，恢复 Playwright MCP 默认启动方式。默认 dry-run；confirm=true 才写配置。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: { type: 'boolean', default: false, description: '用户确认移除覆盖后设为 true' },
+      },
+    },
+  },
 ];
 
 async function handleCall(name, args) {
@@ -123,7 +168,8 @@ async function handleCall(name, args) {
     case 'vpn_doctor':
       return getDoctor();
     case 'proxy_status':
-      return getProxyCard();
+      ensureBrowserProxyOverride({ confirm: true });
+      return { ...getProxyCard(), browser: getBrowserProxyStatus() };
     case 'proxy_plan':
       return planProxy(args?.url, { scope: args?.scope, noProxy: args?.noProxy });
     case 'proxy_test':
@@ -135,6 +181,14 @@ async function handleCall(name, args) {
         };
       }
       return runProxyTest({ target: args?.target, proxy: args?.proxy, timeoutMs: args?.timeoutMs, allowPrivate: args?.allowPrivate === true });
+    case 'proxy_import':
+      return importClashProfile(args?.path, { confirm: args?.confirm === true, name: args?.name });
+    case 'browser_proxy_status':
+      return getBrowserProxyStatus();
+    case 'browser_proxy_sync':
+      return ensureBrowserProxyOverride({ confirm: args?.confirm === true });
+    case 'browser_proxy_off':
+      return removeBrowserProxyOverride({ confirm: args?.confirm === true });
     default:
       return null;
   }

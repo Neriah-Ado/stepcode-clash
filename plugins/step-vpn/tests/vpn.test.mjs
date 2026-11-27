@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -244,9 +244,21 @@ test('清单符合 Step Code 官方字段且资源存在', () => {
   assert.equal(manifest.hooks, undefined);
   assert.equal(manifest.lspServers, undefined);
   assert.equal(manifest.mcpServers['step-vpn'].command, 'node');
-  for (const resource of [...manifest.commands, ...manifest.skills]) {
-    assert.equal(existsSync(fileURLToPath(new URL(`../${resource}`, import.meta.url))), true, resource);
+  for (const command of manifest.commands) {
+    const commandPath = fileURLToPath(new URL(`../${command}`, import.meta.url));
+    assert.equal(statSync(commandPath).isFile(), true, command);
+    assert.match(commandPath, /\.md$/);
   }
+  for (const skill of manifest.skills) {
+    assert.equal(skill.endsWith('.md'), false, 'Desktop import requires skill directories');
+    const skillDir = fileURLToPath(new URL(`../${skill}`, import.meta.url));
+    assert.equal(statSync(skillDir).isDirectory(), true, skill);
+    const skillFile = join(skillDir, 'SKILL.md');
+    assert.equal(existsSync(skillFile), true, skill);
+    assert.match(readFileSync(skillFile, 'utf8'), /^---\r?\n[\s\S]*?\bname:\s*vpn-ops\b[\s\S]*?\bdescription:\s*\S[\s\S]*?---/);
+  }
+  const serverPath = fileURLToPath(new URL('../server/index.mjs', import.meta.url));
+  assert.equal(existsSync(serverPath), true);
 });
 
 test('MCP 握手、工具列表与状态调用可用', (t) => {
@@ -260,7 +272,7 @@ test('MCP 握手、工具列表与状态调用可用', (t) => {
   assert.equal(result.status, 0, result.stderr);
   const messages = result.stdout.trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(messages.find((item) => item.id === 1).result.serverInfo.name, 'step-vpn');
-  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 9);
+  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 13);
   const status = messages.find((item) => item.id === 3).result.structuredContent;
   assert.deepEqual(status.active, ['Corp VPN']);
   assert.equal(status.card.includes('secret-pass'), false);

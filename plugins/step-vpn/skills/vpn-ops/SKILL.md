@@ -44,6 +44,23 @@ description: 本机 VPN 运维方法：查看连接中心、诊断后端与配�
 - 原生插件不能修改 Step 父进程代理。默认生成会话级启动片段；只有用户明确要求持久化时才给全局配置建议。
 - `/proxy status` 只读；`/proxy plan` 不写文件；`/proxy test` 才会发起一次显式网络请求。
 
+## 导入 Clash 代理文件
+
+- `/proxy import <绝对路径>` 先调用 `proxy_import` 预览：只读文件并统计节点、provider、分组，不写盘。
+- 预览必须展示目标 Clash Verge 配置目录、导入名称和“未写入”状态；不要输出文件内容或凭据。
+- 用户明确确认后，以 `confirm: true` 再调用一次。工具会写入 `profiles/<uid>.yaml`、更新 `profiles.yaml` 并保留 `.bak` 备份。
+- 导入不等于切换：成功后提示用户在 Clash Verge Rev 中选择该配置；客户端正在运行时先重启再选择。
+- 若返回 `clash-config-not-found`，先确认已安装并运行 Clash Verge Rev；若返回 `import-failed` 且提示占用，先退出客户端再重试。
+
+## 内置浏览器代理
+
+- `/proxy browser status` 调用 `browser_proxy_status`，只读检查覆盖配置、代理端点、冲突和重启提示。
+- `/proxy browser on` 调用 `browser_proxy_sync(confirm=true)`，为 Playwright MCP 写入官方代理环境变量。
+- `/proxy browser off` 调用 `browser_proxy_off(confirm=true)`，移除 step-vpn 创建的覆盖。
+- 不得修改 Windows 系统代理；含凭据代理不得注入浏览器环境变量。
+- 若返回 `browser-proxy-conflict`，说明已有自定义 `playwright__playwright` 配置，停止并让用户决定，不得强行覆盖。
+- 配置变更后提示重启 StepCode 或 Playwright MCP。
+
 ## 故障处理
 
 - **后端缺失**：按工具返回的安装/设置指引处理，不裸报错。

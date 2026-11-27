@@ -1,15 +1,15 @@
 {
   "id": "step-vpn",
   "name": "Step VPN",
-  "description": "本机 VPN 与 Step Code 代理中心：VPN 状态/配置/诊断/受控连接，代理状态/会话级配置计划/显式测速；凭据由系统管理，写操作需确认。",
-  "version": "1.0.0",
+  "description": "本机 VPN 与 Step Code 代理中心：VPN 状态/配置/诊断/受控连接，代理状态/会话级配置计划/显式测速、Clash Verge 本地配置文件导入，以及内置浏览器代理注入；凭据由系统管理，写操作需确认。",
+  "version": "1.1.0",
   "commands": [
     "commands/vpn.md",
     "commands/vpn-doctor.md",
     "commands/proxy.md"
   ],
   "skills": [
-    "skills/vpn-ops/SKILL.md"
+    "skills/vpn-ops"
   ],
   "mcpServers": {
     "step-vpn": {
