@@ -1,6 +1,6 @@
 # step-vpn — 本机 VPN 与代理中心
 
-把系统 VPN 的“看状态、找配置、做诊断、连接/断开”、Step Code 代理的“看来源、生成配置、显式测速”、Clash Verge 的“导入本地配置文件”和内置浏览器的“代理注入”收进一个入口。混合形态：零依赖 MCP server + `/vpn`、`/vpn-doctor`、`/proxy` 命令 + `vpn-ops` 技能。
+把系统 VPN 的“看状态、找配置、做诊断、连接/断开”、Step Code 代理的“看来源、生成配置、显式测速”、Clash Verge 的“导入本地配置文件”、StepCode 内置浏览器 Clash 仪表盘、导入文件与设置本地持久化和内置浏览器的“代理注入”收进一个入口。混合形态：零依赖 MCP server + `/vpn`、`/vpn-doctor`、`/proxy`、`/clash` 命令 + `vpn-ops` 技能。
 
 ## 它解决什么
 
@@ -24,12 +24,15 @@ VPN 问题常常分散在系统设置、命令行和代理环境变量里。本�
 | `/proxy browser status` | 查看内置浏览器代理配置与冲突状态 |
 | `/proxy browser on` | 让内置浏览器通过插件代理，不修改系统代理 |
 | `/proxy browser off` | 移除浏览器代理覆盖，恢复默认 Playwright 启动方式 |
+| `/clash` | 检测本机 Clash 回环控制器与配置列表 |
+| `/clash ui` | 在 StepCode 内置浏览器中打开 Clash 风格网页仪表盘 |
 
 MCP 工具：
 
 - VPN：`vpn_status`、`vpn_profiles`、`vpn_plan`、`vpn_connect`、`vpn_disconnect`、`vpn_doctor`
 - 代理：`proxy_status`、`proxy_plan`、`proxy_test`、`proxy_import`
 - 浏览器代理：`browser_proxy_status`、`browser_proxy_sync`、`browser_proxy_off`
+- Clash 网页仪表盘：`clash_gui_status`、`clash_ui_open`
 
 示例：
 
@@ -47,7 +50,59 @@ MCP 工具：
 /proxy import D:\configs\subscription.yaml --name "My Clash" --confirm
 /proxy browser status
 /proxy browser on
+/clash
+/clash ui
 ```
+
+## StepCode 内置浏览器仪表盘
+
+`/clash ui` 只提供 StepCode 内置浏览器中的网页仪表盘，不调用本地 Clash 图形程序，也不使用系统默认浏览器。
+
+使用流程：
+
+1. `clash_ui_open(confirm=true)` 启动仅监听 `127.0.0.1` 的本地服务，并返回普通 `browserUrl`。
+2. `/clash` 命令调用 `playwright__playwright__browser_navigate`，在 StepCode 内置浏览器中打开该地址。
+3. 如果内置浏览器工具不可用，命令会明确报告，不会降级为系统浏览器。
+
+仪表盘功能：
+
+- 代理组与节点切换、规则/全局/直连模式、节点延迟测试
+- 活动连接、分流规则、Clash 配置列表
+- 从本地文件导入 Clash YAML/JSON 配置
+- 界面操作日志与连接/安全设置
+- 导入文件本地持久化、设置离线保存与核心恢复后的自动同步
+
+### 本地持久化与设置同步
+
+浏览器导入的代理文件首先保存到本机插件数据目录：
+
+```text
+~/.stepcode/data/step-vpn/
+├── imports/
+│   └── <id>.yaml
+├── imports.json
+└── settings.json
+```
+
+可通过 `STEP_VPN_DATA_DIR` 覆盖数据目录。文件内容不会上传云端，API 也不返回文件正文；`imports.json` 只保存名称、大小、SHA-256、导入时间和 Clash 同步状态。
+
+模式与节点选择会先写入 `settings.json`，再尝试同步到 Clash 核心：
+
+- 核心可用时立即同步，并记录 `lastSyncedAt`。
+- 核心离线时保留 `pending=true`，页面显示待同步数量。
+- 核心恢复后，`/api/status` 或“立即同步”会自动重试。
+- MCP 工具 `clash_gui_status` 会返回本地文件数量、数据目录和设置同步状态。
+
+安全设计：
+
+- 只绑定 `127.0.0.1`，并校验 `Host`，防止 DNS 重绑定。
+- 页面加载时获得 HttpOnly、SameSite=Strict 会话 Cookie；URL 中不包含访问令牌，JavaScript 也无法读取 Cookie。
+- Clash 控制器 `secret` 只保留在 MCP 进程内，不发送到浏览器。
+- 控制器地址必须是回环地址；非回环地址会被拒绝。
+- 不修改 Windows 系统代理，不转发流量，不暴露公网端口。
+- 导入文件与设置只写入本机数据目录，不上传云端；Clash 同步仅访问回环控制器。
+
+StepCode 当前声明式插件格式不支持直接注册侧栏面板，因此仪表盘由 MCP 工具按需启动，并通过内置 Playwright 浏览器打开。
 
 ## 平台支持
 
@@ -130,8 +185,8 @@ Plugins → New → Import plugin
 - Clash 导入默认 **dry-run**；只有 `confirm=true` 才写盘，保留备份且不自动切换配置。预览与结果不返回配置文件内容或凭据。
 - 浏览器代理仅通过 Playwright MCP 官方代理环境变量注入，不修改系统代理；含凭据代理不会注入。
 - 默认状态与配置计划**零外部网络请求**；只有用户显式确认 `/proxy test` 后才发起一次请求。localhost、私网与链路本地目标默认拦截，需用户额外确认 `allowPrivate`。
-- 不修改系统代理、不修改当前 Step Code 进程、不转发流量、不监听端口。
-- MCP server 仅使用 **stdio JSON-RPC**，无认证、无审计日志；安全边界是启动它的 Step Code 进程。不要桥接为 TCP/HTTP 或暴露到公网。
+- 不修改系统代理、不修改当前 Step Code 进程、不转发流量。默认状态与配置计划不监听端口；只有显式执行 `/clash ui` 后才启动仅监听 `127.0.0.1` 的本地仪表盘。
+- MCP server 仅使用 **stdio JSON-RPC**，无认证、无审计日志；安全边界是启动它的 Step Code 进程。不要桥接为 TCP/HTTP 或暴露到公网；内置仪表盘是独立的本机回环服务，不是 MCP stdio 桥接。
 - 本插件管理系统 VPN 并辅助配置代理，不实现 VPN/代理协议，也不绕过组织网络策略。
 
 ## 验证
@@ -148,7 +203,7 @@ npm run package:win
 - 只能管理操作系统中已经存在的 VPN 配置，不替用户创建配置。
 - Windows 通过 PowerShell 枚举全部当前用户 VPN 配置，通过 `rasdial` 执行连接/断开；Linux 仅保留 VPN 类型连接；macOS 仅保留能返回有效 VPN 状态的配置。
 - 代理配置计划只生成片段，不自动写入全局配置；持久化需用户自行修改 `~/.stepcode/config.toml` 并重启 Step Code。
-- 高级用户可用 `STEP_VPN_BIN` 覆盖后端可执行文件；`STEP_VPN_CLASH_CONFIG_DIR` 可覆盖 Clash Verge 配置目录；`STEP_VPN_TEST=1`、`STEP_VPN_FAKE`、`STEP_VPN_PLATFORM`、`STEP_VPN_STEP_CONFIG` 仅用于自动化测试，生产环境不要设置。
+- 高级用户可用 `STEP_VPN_BIN` 覆盖后端可执行文件；`STEP_VPN_CLASH_CONFIG_DIR` 可覆盖 Clash Verge 配置目录；`STEP_VPN_DATA_DIR` 可覆盖仪表盘本地数据目录；`STEP_VPN_TEST=1`、`STEP_VPN_FAKE`、`STEP_VPN_PLATFORM`、`STEP_VPN_STEP_CONFIG` 仅用于自动化测试，生产环境不要设置。
 - 系统客户端可能弹出账号、证书或授权窗口；命令超时时需在系统客户端手动完成。
 - `rasdial` / `scutil` 的文本解析随系统语言演进；无法解析时会给出警告和手动命令指引。
 

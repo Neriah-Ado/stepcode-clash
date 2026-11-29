@@ -53,6 +53,7 @@ function fixture(t, platform = 'win32', active = ['Corp VPN']) {
     FAKE_VPN_STATE: state,
     FAKE_VPN_LOG: log,
     STEP_VPN_STEP_CONFIG: stepConfig,
+    STEP_VPN_DATA_DIR: join(dir, 'data'),
     HTTPS_PROXY: 'http://secret-user:secret-pass@127.0.0.1:7890',
   };
   return { dir, state, log, env };
@@ -267,13 +268,22 @@ test('MCP 握手、工具列表与状态调用可用', (t) => {
     { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
     { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'vpn_status', arguments: {} } },
+    { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'clash_gui_status', arguments: {} } },
+    { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'clash_ui_open', arguments: {} } },
   ].map((item) => JSON.stringify(item)).join('\n');
   const result = spawnSync(process.execPath, [SERVER], { input, encoding: 'utf8', env, timeout: 15_000 });
   assert.equal(result.status, 0, result.stderr);
   const messages = result.stdout.trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(messages.find((item) => item.id === 1).result.serverInfo.name, 'step-vpn');
-  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 13);
+  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 15);
   const status = messages.find((item) => item.id === 3).result.structuredContent;
   assert.deepEqual(status.active, ['Corp VPN']);
   assert.equal(status.card.includes('secret-pass'), false);
+  const clashStatus = messages.find((item) => item.id === 4).result.structuredContent;
+  assert.equal('native' in clashStatus.clash, false);
+  assert.equal(Array.isArray(clashStatus.profiles.profiles), true);
+  assert.equal(clashStatus.storage.localOnly, true);
+  assert.equal(clashStatus.storage.cloudUpload, false);
+  assert.equal(typeof clashStatus.settings.pendingCount, 'number');
+  assert.equal(messages.find((item) => item.id === 5).result.structuredContent.dryRun, true);
 });

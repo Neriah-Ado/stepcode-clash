@@ -1,12 +1,13 @@
 {
   "id": "step-vpn",
   "name": "Step VPN",
-  "description": "本机 VPN 与 Step Code 代理中心：VPN 状态/配置/诊断/受控连接，代理状态/会话级配置计划/显式测速、Clash Verge 本地配置文件导入，以及内置浏览器代理注入；凭据由系统管理，写操作需确认。",
-  "version": "1.1.0",
+  "description": "本机 VPN 与 Step Code 代理中心：VPN 状态/配置/诊断/受控连接，代理状态/会话级配置计划/显式测速、Clash Verge 本地配置文件导入，以及通过 StepCode 内置浏览器打开的 Clash 风格网页仪表盘；导入文件与设置本地持久化、不上传云端，核心可用时自动同步。",
+  "version": "1.2.0",
   "commands": [
     "commands/vpn.md",
     "commands/vpn-doctor.md",
-    "commands/proxy.md"
+    "commands/proxy.md",
+    "commands/clash.md"
   ],
   "skills": [
     "skills/vpn-ops"

@@ -3,8 +3,9 @@
  * step-vpn MCP server（stdio JSON-RPC，零依赖）。
  * 工具：vpn_status / vpn_profiles / vpn_plan / vpn_connect / vpn_disconnect / vpn_doctor
  *      proxy_status / proxy_plan / proxy_test / proxy_import
- *      browser_proxy_status / browser_proxy_sync / browser_proxy_off。
- * 安全边界：仅本机 stdio；连接/断开与配置导入默认 dry-run，confirm=true 才执行；不接收凭据。
+ *      browser_proxy_status / browser_proxy_sync / browser_proxy_off
+ *      clash_gui_status / clash_ui_open。
+ * 安全边界：仅本机 stdio；连接/断开、启动仪表盘与配置导入默认 dry-run，confirm=true 才执行；不接收凭据。
  */
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
@@ -21,6 +22,9 @@ import {
 import { getProxyCard, planProxy, runProxyTest } from './proxy.mjs';
 import { importClashProfile } from './clash.mjs';
 import { ensureBrowserProxyOverride, getBrowserProxyStatus, removeBrowserProxyOverride } from './browser-proxy.mjs';
+import { getClashRuntimeStatus, listClashProfiles } from './clash-runtime.mjs';
+import { getClashSettings, getClashStorageStatus, listLocalImports, syncClashSettings } from './clash-store.mjs';
+import { openClashUi } from './clash-ui.mjs';
 
 const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = JSON.parse(readFileSync(join(PLUGIN_DIR, 'step.plugin.json'), 'utf8')).version;
@@ -151,6 +155,21 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'clash_gui_status',
+    description: '只读检测本机 Clash 回环控制器、配置列表、本地导入文件与设置同步状态；不启动程序、不上传云端、不发起外部网络请求。',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'clash_ui_open',
+    description: '启动 StepCode 内置浏览器使用的 Clash 风格仪表盘并返回 browserUrl；仅监听 127.0.0.1，页面使用 HttpOnly 会话 Cookie，导入文件与设置本地持久化且不上传云端。默认 dry-run；用户明确确认后 confirm=true。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: { type: 'boolean', default: false, description: '用户确认启动本地仪表盘后设为 true' },
+      },
+    },
+  },
 ];
 
 async function handleCall(name, args) {
@@ -189,6 +208,36 @@ async function handleCall(name, args) {
       return ensureBrowserProxyOverride({ confirm: args?.confirm === true });
     case 'browser_proxy_off':
       return removeBrowserProxyOverride({ confirm: args?.confirm === true });
+    case 'clash_gui_status': {
+      const [clash, profiles, storage, imports, settings] = await Promise.all([
+        getClashRuntimeStatus(),
+        listClashProfiles(),
+        Promise.resolve(getClashStorageStatus()),
+        Promise.resolve(listLocalImports()),
+        Promise.resolve(getClashSettings()),
+      ]);
+      const sync = clash.reachable ? await syncClashSettings() : { ok: settings.pendingCount === 0, pending: settings.pendingCount, synced: 0, settings };
+      return {
+        clash,
+        profiles,
+        storage,
+        imports,
+        settings: sync.settings,
+        sync,
+        card: [
+          '┌─ STEP CLASH · 内置仪表盘状态 ────────────────┐',
+          `│ 核心控制器  ${clash.reachable ? `已连接 ${clash.controller.endpoint}` : clash.controller.reason || '未连接'}`,
+          `│ 配置数量    ${profiles.profiles?.length ?? 0}`,
+          `│ 本地文件    ${storage.importCount} 个 · ${storage.totalBytes} bytes`,
+          `│ 设置同步    ${sync.pending ? `待同步 ${sync.pending} 项` : '已同步'}`,
+          '│ 数据位置    仅本机 · 不上传云端',
+          '│ 下一步      /clash ui 在 StepCode 内置浏览器中打开仪表盘',
+          '└──────────────────────────────────────────────┘',
+        ].join('\n'),
+      };
+    }
+    case 'clash_ui_open':
+      return openClashUi({ confirm: args?.confirm === true });
     default:
       return null;
   }

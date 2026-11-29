@@ -32,7 +32,7 @@ $PackageRoot = Join-Path $StageRoot 'step-vpn'
 New-Item -ItemType Directory -Path $PackageRoot | Out-Null
 
 try {
-  $items = @('step.plugin.json', 'commands', 'server', 'skills', 'README.md', 'CHANGELOG.md', 'LICENSE')
+  $items = @('step.plugin.json', 'commands', 'server', 'skills', 'ui', 'README.md', 'CHANGELOG.md', 'LICENSE')
   foreach ($item in $items) {
     $source = Join-Path $PluginRoot $item
     if (-not (Test-Path -LiteralPath $source)) {

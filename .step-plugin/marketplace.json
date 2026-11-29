@@ -1,10 +1,10 @@
 {
   "name": "stepcode-clash",
-  "description": "Step Code 本机 VPN 与代理插件市场：step-vpn 提供 VPN 连接中心、代理诊断、配置计划与显式测速。",
+  "description": "Step Code 本机 VPN 与代理插件市场：step-vpn 提供 VPN 连接中心、代理诊断与 StepCode 内置浏览器 Clash 仪表盘，支持导入文件和设置的本地持久化。",
   "plugins": [
     {
       "name": "step-vpn",
-      "description": "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/proxy 状态/会话级配置计划/显式测速；支持 Windows/Linux/macOS，凭据由系统管理。",
+      "description": "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/proxy 状态/配置计划/显式测速、/clash ui 在 StepCode 内置浏览器中打开 Clash 风格仪表盘；导入文件与设置本地持久化、不上传云端，支持 Windows/Linux/macOS。",
       "source": "./plugins/step-vpn"
     }
   ]

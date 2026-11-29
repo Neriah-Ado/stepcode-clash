@@ -15,7 +15,7 @@ description: 本机 VPN 运维方法：查看连接中心、诊断后端与配�
   "dangerous": ["vpn_connect", "vpn_disconnect"],
   "rule": "先 vpn_plan → 展示目标与命令 → 用户明确确认 → confirm=true；禁止静默执行",
   "credentials": "不接受、不打印、不保存账号、密码、令牌、证书或私钥",
-  "network": "不发起外部网络请求，不监听端口，不把 stdio 桥接为 TCP/HTTP",
+  "network": "VPN 流程不发起外部网络请求、不监听端口、不把 stdio 桥接为 TCP/HTTP；仅显式 /clash ui 启动本机回环仪表盘",
   "scope": "仅本机系统 VPN；不修改代理，不绕过网络策略"
 }
 ```
@@ -51,6 +51,14 @@ description: 本机 VPN 运维方法：查看连接中心、诊断后端与配�
 - 用户明确确认后，以 `confirm: true` 再调用一次。工具会写入 `profiles/<uid>.yaml`、更新 `profiles.yaml` 并保留 `.bak` 备份。
 - 导入不等于切换：成功后提示用户在 Clash Verge Rev 中选择该配置；客户端正在运行时先重启再选择。
 - 若返回 `clash-config-not-found`，先确认已安装并运行 Clash Verge Rev；若返回 `import-failed` 且提示占用，先退出客户端再重试。
+
+## Clash 网页仪表盘
+
+- `/clash ui` 先调用 `clash_ui_open(confirm=true)` 启动本地回环服务，再调用 `playwright__playwright__browser_navigate` 打开返回的 `browserUrl`。
+- 必须使用 StepCode 内置浏览器；不得调用本地 Clash 图形程序或系统默认浏览器。
+- 页面使用 HttpOnly 会话 Cookie，URL 中不包含访问令牌；不要输出控制器 secret 或配置文件内容。
+- 浏览器导入文件保存在本机插件数据目录，不上传云端；`clash_gui_status` 可查看导入数量和存储位置。
+- 模式与节点选择会持久化到本地设置；核心离线时显示待同步，恢复后自动重试。
 
 ## 内置浏览器代理
 

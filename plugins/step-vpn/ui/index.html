@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Step Clash</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="Step Clash 首页">
+        <span class="brand-mark">S</span>
+        <span><strong>Step Clash</strong><small>本机代理中心</small></span>
+      </a>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active" data-view="proxies"><span>◈</span>代理</button>
+        <button class="nav-item" data-view="profiles"><span>▤</span>配置</button>
+        <button class="nav-item" data-view="connections"><span>⇄</span>连接</button>
+        <button class="nav-item" data-view="rules"><span>☷</span>规则</button>
+        <button class="nav-item" data-view="logs"><span>≡</span>日志</button>
+        <button class="nav-item" data-view="settings"><span>⚙</span>设置</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="core-status" class="status-pill muted">正在检测核心</div>
+        <small>仅监听 127.0.0.1</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">STEPCODE CLASH</p>
+          <h1 id="view-title">代理</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="mode-switch" role="group" aria-label="代理模式">
+            <button data-mode="rule">规则</button>
+            <button data-mode="global">全局</button>
+            <button data-mode="direct">直连</button>
+          </div>
+          <button id="refresh-button" class="icon-button" title="刷新" aria-label="刷新">↻</button>
+        </div>
+      </header>
+
+      <div id="notice" class="notice hidden" role="status"></div>
+      <div id="content" class="content" aria-live="polite"></div>
+    </main>
+  </div>
+  <div id="toast" class="toast hidden" role="status"></div>
+  <input id="import-file" type="file" accept=".yaml,.yml,.json,application/json,text/yaml" hidden>
+</body>
+</html>

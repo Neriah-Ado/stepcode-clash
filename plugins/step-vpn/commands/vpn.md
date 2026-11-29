@@ -25,7 +25,7 @@ argument-hint: [status|list|doctor|connect <配置名>|disconnect <配置名>|pr
   },
   "credentials": "不接受、不打印、不保存账号、密码、令牌、证书或私钥；凭据由系统 VPN 配置管理",
   "privacy": "代理环境变量只报告变量名，值永不进入输出；不发起外部网络请求",
-  "scope": "仅管理本机已配置的 VPN；不修改系统代理、不转发流量、不监听端口、不绕过网络策略"
+  "scope": "仅管理本机已配置的 VPN；不修改系统代理、不转发流量、VPN 流程不监听端口、不绕过网络策略"
 }
 ```
 <!-- VPN-RULES-END -->

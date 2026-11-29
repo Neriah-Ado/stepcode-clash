@@ -1,6 +1,6 @@
 id: step-vpn
 name: Step VPN
-description: "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/vpn-doctor 诊断、/proxy 状态/配置计划/显式测速/Clash 文件导入/内置浏览器代理；原生插件不修改父进程代理或系统代理"
+description: "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/vpn-doctor 诊断、/proxy 状态/配置计划/显式测速/Clash 文件导入/内置浏览器代理、/clash ui 在 StepCode 内置浏览器中打开 Clash 风格仪表盘；导入文件与设置本地持久化、不上传云端，核心可用时自动同步"
 form: hybrid
 priority: P1
 effort: M
@@ -12,12 +12,46 @@ verify:
   - "执行前校验目标必须是已识别的 VPN 配置，Linux/macOS 非 VPN 配置被过滤"
   - "输出永不包含代理原始 URL、环境变量值、账号密码或私钥；后端错误输出做常见凭据脱敏"
   - "Windows/Linux/macOS 后端缺失时给出安装或系统设置指引"
-  - "node --test plugins/step-vpn/tests/vpn.test.mjs plugins/step-vpn/tests/proxy.test.mjs plugins/step-vpn/tests/clash.test.mjs plugins/step-vpn/tests/browser-proxy.test.mjs 全部通过"
+  - "npm test 全部通过"
   - "代理状态只读；配置计划不写文件、不修改当前 Step Code 进程"
   - "代理测速仅在显式 confirm 后发起一次请求，超时 1..15 秒，不输出响应体；私网目标默认拦截"
   - "Clash 导入默认 dry-run；确认后写 profiles.yaml 与 profiles/<uid>.yaml，保留备份且不自动切换"
   - "内置浏览器代理仅覆盖 playwright__playwright MCP，不修改 Windows 系统代理"
+  - "/clash ui 仅监听 127.0.0.1，API 使用 HttpOnly 会话 Cookie，拒绝非法 Host 与跨域访问"
+  - "/clash ui 返回普通 browserUrl，并由 StepCode 调用 playwright__playwright__browser_navigate 打开"
+  - "不得调用本地 Clash 图形程序或系统默认浏览器"
+  - "Clash 控制器 secret 不进入 MCP 输出或浏览器；非回环控制器地址被拒绝"
+  - "浏览器导入文件持久保存到本机数据目录，不上传云端，API 不返回文件正文"
+  - "模式与节点选择先写本地设置，核心可用时同步，离线时保留 pending 状态"
+  - "clash_gui_status 返回本地数据目录、导入数量和设置同步状态"
+  - "npm test 全部通过"
 versions:
+  - version: "1.2.0"
+    type: minor
+    theme: StepCode 内置浏览器 Clash 仪表盘与本地持久化
+    status: done
+    tasks:
+      - id: VP-120-1
+        title: 实现 StepCode 内置浏览器 Clash 风格仪表盘
+        done: true
+      - id: VP-120-2
+        title: 实现回环控制器 API、代理组/模式/延迟/连接/规则操作
+        done: true
+      - id: VP-120-3
+        title: 实现导入文件与设置的本地持久化、离线待同步
+        done: true
+      - id: VP-120-4
+        title: 接入 MCP 状态、HttpOnly Cookie、文档与62项测试
+        done: true
+    acceptance:
+      - "/clash ui 必须使用 StepCode 内置浏览器打开 browserUrl"
+      - "不调用本地 Clash 图形程序或系统默认浏览器"
+      - "代理、配置、连接、规则、日志和设置视图正常"
+      - "浏览器导入文件保存在本机 imports 目录且不上传云端"
+      - "设置改动离线时保存在 settings.json，核心可用时自动同步"
+      - "本地服务仅绑定 127.0.0.1，API 使用 HttpOnly Cookie 并校验 Host"
+      - "Clash 控制器 secret 永不发送到浏览器或 MCP 输出"
+      - "ZIP 包含 ui 目录且满足桌面端导入限制"
   - version: "1.1.0"
     type: minor
     theme: Windows ZIP 导入、Clash 文件导入与内置浏览器代理
