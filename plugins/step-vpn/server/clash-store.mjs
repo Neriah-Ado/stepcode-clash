@@ -4,8 +4,8 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
+import { getClashPaths } from './clash-paths.mjs';
 import { summarizeClashProfile } from './clash.mjs';
 import { selectClashProxy, setClashMode } from './clash-runtime.mjs';
 
@@ -22,18 +22,15 @@ function emptySettings() {
   return { version: STORE_VERSION, operations: [], updatedAt: '' };
 }
 
-export function resolveClashDataDir({ env = process.env } = {}) {
-  const override = String(env.STEP_VPN_DATA_DIR ?? '').trim();
-  return override ? resolve(override) : join(homedir(), '.stepcode', 'data', 'step-vpn');
-}
+export { resolveClashDataDir } from './clash-paths.mjs';
 
 function storePaths(env) {
-  const dataDir = resolveClashDataDir({ env });
+  const paths = getClashPaths({ env });
   return {
-    dataDir,
-    importsDir: join(dataDir, 'imports'),
-    metadataPath: join(dataDir, 'imports.json'),
-    settingsPath: join(dataDir, 'settings.json'),
+    dataDir: paths.dataDir,
+    importsDir: paths.importsDir,
+    metadataPath: paths.importsMetadata,
+    settingsPath: paths.settingsPath,
   };
 }
 

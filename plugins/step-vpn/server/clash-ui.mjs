@@ -7,13 +7,18 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { importClashProfile } from './clash.mjs';
+import { getClashCoreLogs, getClashCoreStatus, startClashCore, stopClashCore } from './clash-core.mjs';
+import {
+  deleteClashProfile,
+  importClashProfileFromUrl,
+  listClashProfiles,
+  saveClashProfile,
+  selectClashProfile,
+} from './clash-profiles.mjs';
 import {
   getClashSettings,
   getClashStorageStatus,
   listLocalImports,
-  recordClashImport,
-  saveImportedProfile,
   syncClashSettings,
   updateClashSetting,
 } from './clash-store.mjs';
@@ -23,7 +28,6 @@ import {
   getClashProxies,
   getClashRules,
   getClashRuntimeStatus,
-  listClashProfiles,
   testClashProxyDelay,
 } from './clash-runtime.mjs';
 
@@ -128,9 +132,10 @@ async function handleApi(request, response, pathname, context) {
   }
   try {
     if (request.method === 'GET' && pathname === '/api/status') {
-      const [clash, profiles, stepProxy, storage, imports] = await Promise.all([
+      const [clash, core, profiles, stepProxy, storage, imports] = await Promise.all([
         getClashRuntimeStatus({ env, platform }),
-        listClashProfiles({ env, platform }),
+        getClashCoreStatus({ env, platform, arch: process.arch }),
+        Promise.resolve(listClashProfiles({ env })),
         Promise.resolve(getProxyCard(env)),
         Promise.resolve(getClashStorageStatus({ env })),
         Promise.resolve(listLocalImports({ env })),
@@ -141,7 +146,7 @@ async function handleApi(request, response, pathname, context) {
           sync = { ok: false, pending: sync.settings.pendingCount, synced: 0, errors: [{ id: 'store', reason: String(error?.message ?? error) }], settings: getClashSettings({ env }) };
         }
       }
-      sendJson(response, 200, { ok: true, clash, profiles, stepProxy, storage, imports, settings: sync.settings, sync });
+      sendJson(response, 200, { ok: true, clash, core, profiles, stepProxy, storage, imports, settings: sync.settings, sync });
       return;
     }
     if (request.method === 'GET' && pathname === '/api/proxies') {
@@ -157,7 +162,33 @@ async function handleApi(request, response, pathname, context) {
       return;
     }
     if (request.method === 'GET' && pathname === '/api/profiles') {
-      sendJson(response, 200, listClashProfiles({ env, platform }));
+      sendJson(response, 200, listClashProfiles({ env }));
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/profiles/select') {
+      const body = await readJson(request);
+      sendJson(response, 200, selectClashProfile(body.id, { env }));
+      return;
+    }
+    if (request.method === 'DELETE' && pathname.startsWith('/api/profiles/')) {
+      const id = decodeURIComponent(pathname.slice('/api/profiles/'.length));
+      sendJson(response, 200, deleteClashProfile(id, { env }));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/core/status') {
+      sendJson(response, 200, { ok: true, core: await getClashCoreStatus({ env, platform, arch: process.arch }) });
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/core/start') {
+      sendJson(response, 200, await startClashCore({ confirm: true, env, platform, arch: process.arch }));
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/core/stop') {
+      sendJson(response, 200, await stopClashCore({ confirm: true, env, platform, arch: process.arch }));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/core/logs') {
+      sendJson(response, 200, { ok: true, logs: getClashCoreLogs({ env, limit: 300 }) });
       return;
     }
     if (request.method === 'PUT' && pathname.startsWith('/api/proxies/')) {
@@ -200,40 +231,40 @@ async function handleApi(request, response, pathname, context) {
         sendJson(response, 413, { ok: false, error: 'import-too-large', reason: '配置文件不能超过 16 MiB' });
         return;
       }
-      let saved;
       try {
-        saved = saveImportedProfile({ name: body.name, content: body.content, env });
+        const saved = saveClashProfile({ name: body.name, content: body.content, source: 'file', env });
+        sendJson(response, 200, {
+          ok: true,
+          imported: true,
+          localOnly: true,
+          cloudUpload: false,
+          isolated: true,
+          profile: saved.profile,
+          profiles: listClashProfiles({ env }),
+          message: '配置已导入插件独立目录，未修改本地 Clash 客户端配置。',
+        });
       } catch (error) {
         sendJson(response, 400, { ok: false, error: 'invalid-import', reason: String(error?.message ?? error) });
-        return;
       }
-      let clashResult;
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/import-url') {
+      const body = await readJson(request);
       try {
-        clashResult = importClashProfile(saved.filePath, { confirm: true, name: saved.entry.name, env, platform });
+        const saved = await importClashProfileFromUrl({ url: body.url, name: body.name, allowPrivate: body.allowPrivate === true, env });
+        sendJson(response, 200, {
+          ok: true,
+          imported: true,
+          localOnly: true,
+          cloudUpload: false,
+          isolated: true,
+          profile: saved.profile,
+          profiles: listClashProfiles({ env }),
+          message: '订阅配置已下载并保存到插件独立目录，未修改本地 Clash 客户端配置。',
+        });
       } catch (error) {
-        clashResult = { error: 'clash-import-failed', reason: String(error?.message ?? error) };
+        sendJson(response, 400, { ok: false, error: 'url-import-failed', reason: String(error?.message ?? error) });
       }
-      let metadataWarning = '';
-      try {
-        recordClashImport(saved.entry.id, clashResult, { env });
-      } catch (error) {
-        metadataWarning = String(error?.message ?? error);
-      }
-      sendJson(response, 200, {
-        ok: true,
-        imported: true,
-        localOnly: true,
-        cloudUpload: false,
-        storage: getClashStorageStatus({ env }),
-        import: listLocalImports({ env }).find((entry) => entry.id === saved.entry.id),
-        clashImport: clashResult.error
-          ? { ok: false, error: clashResult.error, reason: clashResult.reason }
-          : { ok: true, profileId: clashResult.target?.profileId ?? '' },
-        metadataWarning,
-        message: clashResult.error
-          ? '配置已持久保存到本机，未上传云端；Clash 配置目录暂不可用，未写入 Clash Verge。'
-          : '配置已持久保存到本机，未上传云端，并已写入 Clash Verge 配置目录。',
-      });
       return;
     }
     sendJson(response, 404, { ok: false, error: 'not-found', reason: '接口不存在' });

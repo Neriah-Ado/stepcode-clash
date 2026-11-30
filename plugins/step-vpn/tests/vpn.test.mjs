@@ -275,12 +275,15 @@ test('MCP 握手、工具列表与状态调用可用', (t) => {
   assert.equal(result.status, 0, result.stderr);
   const messages = result.stdout.trim().split('\n').map((line) => JSON.parse(line));
   assert.equal(messages.find((item) => item.id === 1).result.serverInfo.name, 'step-vpn');
-  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 15);
+  assert.equal(messages.find((item) => item.id === 2).result.tools.length, 20);
   const status = messages.find((item) => item.id === 3).result.structuredContent;
   assert.deepEqual(status.active, ['Corp VPN']);
   assert.equal(status.card.includes('secret-pass'), false);
   const clashStatus = messages.find((item) => item.id === 4).result.structuredContent;
   assert.equal('native' in clashStatus.clash, false);
+  assert.equal(typeof clashStatus.core.running, 'boolean');
+  assert.equal(clashStatus.core.bundled, true);
+  assert.equal(clashStatus.profiles.isolated, true);
   assert.equal(Array.isArray(clashStatus.profiles.profiles), true);
   assert.equal(clashStatus.storage.localOnly, true);
   assert.equal(clashStatus.storage.cloudUpload, false);

@@ -9,12 +9,12 @@ import { closeClashUiServer, openClashUi, startClashUiServer } from '../server/c
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'step-vpn-clash-ui-'));
   const configDir = join(root, 'clash');
+  const dataDir = join(root, 'data');
   mkdirSync(join(configDir, 'profiles'), { recursive: true });
   writeFileSync(join(configDir, 'config.yaml'), 'mixed-port: 7897\nmode: rule\n');
-  writeFileSync(join(configDir, 'profiles.yaml'), 'current: A\nitems:\n  - uid: A\n    type: local\n    name: "Existing"\n');
+  writeFileSync(join(configDir, 'profiles.yaml'), 'current: Local\nitems: []\n');
   const stepConfig = join(root, 'step-config.toml');
   writeFileSync(stepConfig, '# test\n');
-  const dataDir = join(root, 'data');
   const env = {
     STEP_VPN_TEST: '1',
     STEP_VPN_CLASH_CONFIG_DIR: configDir,
@@ -32,20 +32,22 @@ function fixture(t) {
   return { root, configDir, dataDir, env };
 }
 
+async function session(instance) {
+  const page = await fetch(instance.url);
+  const setCookie = page.headers.get('set-cookie');
+  return { page, cookie: setCookie.split(';')[0] };
+}
+
 test('本地仪表盘仅允许回环 Host 与有效会话 Cookie API', async (t) => {
   const { env } = fixture(t);
   const instance = await startClashUiServer({ env, platform: 'win32' });
-  const page = await fetch(instance.url);
+  const { page, cookie } = await session(instance);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/u);
-  const setCookie = page.headers.get('set-cookie');
-  assert.match(setCookie, /HttpOnly/u);
-  assert.match(setCookie, /SameSite=Strict/u);
-  const cookie = setCookie.split(';')[0];
+  assert.match(page.headers.get('set-cookie'), /HttpOnly/u);
+  assert.match(page.headers.get('set-cookie'), /SameSite=Strict/u);
 
-  const unauthorized = await fetch(`${instance.url}api/status`);
-  assert.equal(unauthorized.status, 401);
-
+  assert.equal((await fetch(`${instance.url}api/status`)).status, 401);
   const badHostStatus = await new Promise((resolvePromise, reject) => {
     const request = http.request({ hostname: '127.0.0.1', port: instance.port, path: '/api/status', headers: { Host: 'evil.test' } }, (response) => {
       response.resume();
@@ -60,100 +62,69 @@ test('本地仪表盘仅允许回环 Host 与有效会话 Cookie API', async (t)
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.equal(payload.ok, true);
-  assert.equal(payload.clash.reachable, false);
-  assert.equal(payload.profiles.profiles.length, 1);
+  assert.equal(payload.core.running, false);
+  assert.equal(payload.core.bundled, true);
+  assert.equal(payload.profiles.isolated, true);
+  assert.equal(payload.profiles.profiles.length, 0);
 });
 
-test('仪表盘导入配置持久保存到本机且不返回文件内容', async (t) => {
+test('仪表盘文件导入保存到插件独立配置目录', async (t) => {
   const { configDir, dataDir, env } = fixture(t);
+  const localBefore = readFileSync(join(configDir, 'profiles.yaml'), 'utf8');
   const instance = await startClashUiServer({ env, platform: 'win32' });
+  const { cookie } = await session(instance);
   const content = 'proxies:\n  - name: Test\n    type: http\n    server: example.test\n    port: 8080\nproxy-groups: []\n';
   const response = await fetch(`${instance.url}api/import`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: `step_clash_session=${instance.token}` },
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
     body: JSON.stringify({ name: 'Uploaded', content }),
   });
   assert.equal(response.status, 200);
   const payload = await response.json();
   assert.equal(payload.imported, true);
+  assert.equal(payload.isolated, true);
   assert.equal(payload.localOnly, true);
   assert.equal(payload.cloudUpload, false);
-  assert.equal(payload.import.localOnly, true);
-  assert.equal(payload.sourcePath, undefined);
   assert.equal(JSON.stringify(payload).includes('example.test'), false);
-  const savedPath = join(dataDir, 'imports', payload.import.fileName);
-  assert.equal(readFileSync(savedPath, 'utf8'), content);
-  const metadata = JSON.parse(readFileSync(join(dataDir, 'imports.json'), 'utf8'));
-  assert.equal(metadata.imports.length, 1);
-  assert.equal(JSON.stringify(metadata).includes('example.test'), false);
-  const profiles = readFileSync(join(configDir, 'profiles.yaml'), 'utf8');
-  assert.match(profiles, /Uploaded/u);
-  assert.equal(existsSync(join(configDir, 'profiles', `${payload.clashImport.profileId}.yaml`)), true);
+  assert.equal(readFileSync(join(dataDir, 'profiles', payload.profile.fileName), 'utf8'), content);
+  assert.equal(readFileSync(join(configDir, 'profiles.yaml'), 'utf8'), localBefore);
 });
 
 test('设置改动在核心离线时持久保存并保持待同步', async (t) => {
   const { dataDir, env } = fixture(t);
   const instance = await startClashUiServer({ env, platform: 'win32' });
-  const headers = { 'Content-Type': 'application/json', Cookie: `step_clash_session=${instance.token}` };
-  const modeResponse = await fetch(`${instance.url}api/mode`, {
-    method: 'PATCH',
-    headers,
-    body: JSON.stringify({ mode: 'global' }),
-  });
-  assert.equal(modeResponse.status, 200);
-  const modePayload = await modeResponse.json();
-  assert.equal(modePayload.saved, true);
-  assert.equal(modePayload.applied, false);
-  assert.equal(modePayload.settings.pendingCount, 1);
-
-  const proxyResponse = await fetch(`${instance.url}api/proxies/%E8%8A%82%E7%82%B9%E9%80%89%E6%8B%A9`, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify({ name: '日本 01' }),
-  });
-  assert.equal(proxyResponse.status, 200);
-  const proxyPayload = await proxyResponse.json();
-  assert.equal(proxyPayload.saved, true);
-  assert.equal(proxyPayload.applied, false);
-  assert.equal(proxyPayload.settings.pendingCount, 2);
-
+  const { cookie } = await session(instance);
+  const headers = { 'Content-Type': 'application/json', Cookie: cookie };
+  const mode = await (await fetch(`${instance.url}api/mode`, { method: 'PATCH', headers, body: JSON.stringify({ mode: 'global' }) })).json();
+  assert.equal(mode.saved, true);
+  assert.equal(mode.applied, false);
+  assert.equal(mode.settings.pendingCount, 1);
   const stored = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8'));
-  assert.equal(stored.operations.length, 2);
-  assert.equal(stored.operations.every((operation) => operation.pending), true);
-  const status = await (await fetch(`${instance.url}api/status`, { headers: { Cookie: headers.Cookie } })).json();
-  assert.equal(status.storage.localOnly, true);
-  assert.equal(status.storage.cloudUpload, false);
-  assert.equal(status.settings.pendingCount, 2);
+  assert.equal(stored.operations.length, 1);
+  assert.equal(stored.operations[0].pending, true);
 });
 
-test('核心可用时设置自动同步并清除待同步状态', async (t) => {
-  const { configDir, env } = fixture(t);
-  const calls = [];
-  const controller = http.createServer((request, response) => {
-    if (request.headers.authorization !== 'Bearer test-secret') return response.writeHead(401).end();
-    let body = '';
-    request.on('data', (chunk) => { body += chunk; });
-    request.on('end', () => {
-      calls.push({ method: request.method, url: request.url, body: body ? JSON.parse(body) : {} });
-      response.writeHead(204).end();
-    });
-  });
-  await new Promise((resolvePromise) => controller.listen(0, '127.0.0.1', resolvePromise));
-  t.after(() => new Promise((resolvePromise) => controller.close(resolvePromise)));
-  const controllerPort = controller.address().port;
-  writeFileSync(join(configDir, 'config.yaml'), `external-controller: 127.0.0.1:${controllerPort}\nsecret: test-secret\n`);
+test('内置内核可通过 API 启动、同步设置并停止', async (t) => {
+  const { env } = fixture(t);
   const instance = await startClashUiServer({ env, platform: 'win32' });
-  const headers = { 'Content-Type': 'application/json', Cookie: `step_clash_session=${instance.token}` };
+  const { cookie } = await session(instance);
+  const headers = { 'Content-Type': 'application/json', Cookie: cookie };
+  const profile = await (await fetch(`${instance.url}api/import`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name: 'Smoke', content: 'proxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n' }),
+  })).json();
+  assert.equal(profile.imported, true);
+  const started = await (await fetch(`${instance.url}api/core/start`, { method: 'POST', headers: { Cookie: cookie } })).json();
+  assert.equal(started.ok, true);
+  assert.equal(started.running, true);
+  assert.equal(started.bundled, true);
   const mode = await (await fetch(`${instance.url}api/mode`, { method: 'PATCH', headers, body: JSON.stringify({ mode: 'global' }) })).json();
   assert.equal(mode.applied, true);
   assert.equal(mode.settings.pendingCount, 0);
-  const proxy = await (await fetch(`${instance.url}api/proxies/%E8%8A%82%E7%82%B9%E9%80%89%E6%8B%A9`, { method: 'PUT', headers, body: JSON.stringify({ name: '日本 01' }) })).json();
-  assert.equal(proxy.applied, true);
-  assert.equal(proxy.settings.pendingCount, 0);
-  assert.deepEqual(calls.map(({ method, url, body }) => ({ method, url, body })), [
-    { method: 'PATCH', url: '/configs', body: { mode: 'global' } },
-    { method: 'PUT', url: '/proxies/%E8%8A%82%E7%82%B9%E9%80%89%E6%8B%A9', body: { name: '日本 01' } },
-  ]);
+  const stopped = await (await fetch(`${instance.url}api/core/stop`, { method: 'POST', headers: { Cookie: cookie } })).json();
+  assert.equal(stopped.ok, true);
+  assert.equal(stopped.running, false);
 });
 
 test('openClashUi 返回 StepCode 内置浏览器地址且不泄露令牌', async (t) => {

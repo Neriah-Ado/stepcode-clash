@@ -2,6 +2,30 @@
 
 遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，版本号遵循 semver。
 
+## [1.3.0] - 2026-11-29
+
+### 新增
+
+- 插件内置官方 Mihomo（Clash Meta）`v1.19.34` Windows x64 内核，不调用本地 Clash 客户端内核。
+- 其他支持平台按 `core/manifest.json` 从官方 Release 下载内核并校验 SHA-256。
+- 新增 `/clash start`、`/clash stop` 与 `clash_core_start`、`clash_core_stop`、`clash_core_status` MCP 工具。
+- 新增 `/clash import-url <URL>` 与 `clash_profile_import_url`，支持 HTTP/HTTPS 订阅链接导入。
+- 插件配置迁移到独立 `profiles/` 目录，与本地 Clash Verge / Clash for Windows 完全隔离。
+- 仪表盘新增内核启停、URL 导入、配置启用/删除和 Mihomo 核心日志。
+- 内核启动时自动选择回环混合端口与控制器端口，避免与本地客户端冲突。
+
+### 安全
+
+- 内核二进制包内提供或从官方 Release 下载并校验 SHA-256，不执行未知安装脚本。
+- 订阅链接默认阻止本机/私网地址，且不在公开 API 结果中返回链接令牌。
+- 插件不读取或写入本地 Clash 客户端配置，不修改系统代理。
+- 内核运行配置、状态和日志均保存在插件数据目录。
+
+### 验证
+
+- 自动化测试 56 项全部通过，覆盖真实 Mihomo 内核启动/停止、设置同步、独立配置和 URL 导入。
+- StepCode 内置浏览器完成桌面与移动视口验证。
+
 ## [1.2.0] - 2026-11-29
 
 ### 新增

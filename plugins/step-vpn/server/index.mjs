@@ -20,9 +20,10 @@ import {
   getDoctor,
 } from './lib.mjs';
 import { getProxyCard, planProxy, runProxyTest } from './proxy.mjs';
-import { importClashProfile } from './clash.mjs';
 import { ensureBrowserProxyOverride, getBrowserProxyStatus, removeBrowserProxyOverride } from './browser-proxy.mjs';
-import { getClashRuntimeStatus, listClashProfiles } from './clash-runtime.mjs';
+import { getClashRuntimeStatus } from './clash-runtime.mjs';
+import { getClashCoreStatus, startClashCore, stopClashCore } from './clash-core.mjs';
+import { importClashProfileFile, importClashProfileFromUrl, listClashProfiles, selectClashProfile } from './clash-profiles.mjs';
 import { getClashSettings, getClashStorageStatus, listLocalImports, syncClashSettings } from './clash-store.mjs';
 import { openClashUi } from './clash-ui.mjs';
 
@@ -170,6 +171,54 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: 'clash_core_status',
+    description: '只读查看插件内置 Mihomo 内核状态、版本、端口、当前配置和日志位置；不启动或停止程序。',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'clash_core_start',
+    description: '启动插件内置 Mihomo 内核。默认 dry-run；用户明确确认后 confirm=true。不会调用本地 Clash 客户端内核。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: { type: 'boolean', default: false, description: '用户确认启动插件内置内核后设为 true' },
+      },
+    },
+  },
+  {
+    name: 'clash_core_stop',
+    description: '停止插件内置 Mihomo 内核。默认 dry-run；用户明确确认后 confirm=true。不会操作本地 Clash 客户端内核。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        confirm: { type: 'boolean', default: false, description: '用户确认停止插件内置内核后设为 true' },
+      },
+    },
+  },
+  {
+    name: 'clash_profile_import_url',
+    description: '从 HTTP/HTTPS 订阅链接下载 Clash 配置并保存到插件独立目录，不上传本地文件、不修改本地 Clash 客户端配置。默认 dry-run；confirm=true 才下载并写入。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'HTTP/HTTPS 订阅链接，不含账号密码' },
+        name: { type: 'string', description: '可选；配置显示名称' },
+        allowPrivate: { type: 'boolean', default: false, description: '是否允许本机或私网订阅地址' },
+        confirm: { type: 'boolean', default: false, description: '用户确认下载并保存后设为 true' },
+      },
+      required: ['url'],
+    },
+  },
+  {
+    name: 'clash_profile_select',
+    description: '选择插件独立配置为当前配置；不修改本地 Clash 客户端配置。若内核正在运行，需要重启后生效。',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string', description: '插件配置 ID' } },
+      required: ['id'],
+    },
+  },
 ];
 
 async function handleCall(name, args) {
@@ -201,7 +250,7 @@ async function handleCall(name, args) {
       }
       return runProxyTest({ target: args?.target, proxy: args?.proxy, timeoutMs: args?.timeoutMs, allowPrivate: args?.allowPrivate === true });
     case 'proxy_import':
-      return importClashProfile(args?.path, { confirm: args?.confirm === true, name: args?.name });
+      return importClashProfileFile(args?.path, { confirm: args?.confirm === true, name: args?.name });
     case 'browser_proxy_status':
       return getBrowserProxyStatus();
     case 'browser_proxy_sync':
@@ -209,8 +258,9 @@ async function handleCall(name, args) {
     case 'browser_proxy_off':
       return removeBrowserProxyOverride({ confirm: args?.confirm === true });
     case 'clash_gui_status': {
-      const [clash, profiles, storage, imports, settings] = await Promise.all([
+      const [clash, core, profiles, storage, imports, settings] = await Promise.all([
         getClashRuntimeStatus(),
+        getClashCoreStatus(),
         listClashProfiles(),
         Promise.resolve(getClashStorageStatus()),
         Promise.resolve(listLocalImports()),
@@ -219,6 +269,7 @@ async function handleCall(name, args) {
       const sync = clash.reachable ? await syncClashSettings() : { ok: settings.pendingCount === 0, pending: settings.pendingCount, synced: 0, settings };
       return {
         clash,
+        core,
         profiles,
         storage,
         imports,
@@ -226,11 +277,12 @@ async function handleCall(name, args) {
         sync,
         card: [
           '┌─ STEP CLASH · 内置仪表盘状态 ────────────────┐',
+          `│ 内置内核    ${core.running ? `运行中 ${core.runtimeVersion || core.version}` : '已停止'}`,
           `│ 核心控制器  ${clash.reachable ? `已连接 ${clash.controller.endpoint}` : clash.controller.reason || '未连接'}`,
-          `│ 配置数量    ${profiles.profiles?.length ?? 0}`,
+          `│ 独立配置    ${profiles.profiles?.length ?? 0} 个`,
           `│ 本地文件    ${storage.importCount} 个 · ${storage.totalBytes} bytes`,
           `│ 设置同步    ${sync.pending ? `待同步 ${sync.pending} 项` : '已同步'}`,
-          '│ 数据位置    仅本机 · 不上传云端',
+          '│ 数据位置    仅本机 · 不与本地 Clash 共享',
           '│ 下一步      /clash ui 在 StepCode 内置浏览器中打开仪表盘',
           '└──────────────────────────────────────────────┘',
         ].join('\n'),
@@ -238,6 +290,17 @@ async function handleCall(name, args) {
     }
     case 'clash_ui_open':
       return openClashUi({ confirm: args?.confirm === true });
+    case 'clash_core_status':
+      return getClashCoreStatus();
+    case 'clash_core_start':
+      return startClashCore({ confirm: args?.confirm === true });
+    case 'clash_core_stop':
+      return stopClashCore({ confirm: args?.confirm === true });
+    case 'clash_profile_import_url':
+      if (args?.confirm !== true) return { ok: true, dryRun: true, url: args?.url ? '已隐藏订阅链接' : '', message: '未下载订阅。用户确认后以 confirm=true 重新调用。' };
+      return importClashProfileFromUrl({ url: args?.url, name: args?.name, allowPrivate: args?.allowPrivate === true });
+    case 'clash_profile_select':
+      return selectClashProfile(args?.id);
     default:
       return null;
   }

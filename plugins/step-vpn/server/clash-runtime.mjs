@@ -7,26 +7,9 @@ import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
-import { resolveClashConfigDir } from './clash.mjs';
+import { getClashPaths } from './clash-paths.mjs';
 
 const MAX_CONTROLLER_BYTES = 8 * 1024 * 1024;
-
-function parseYamlScalar(raw) {
-  const value = String(raw ?? '').trim();
-  if (!value) return '';
-  const doubleQuoted = /^("(?:\\.|[^"\\])*")\s*(?:#.*)?$/u.exec(value);
-  if (doubleQuoted) {
-    try { return JSON.parse(doubleQuoted[1]); } catch { return doubleQuoted[1].slice(1, -1); }
-  }
-  const singleQuoted = /^('(?:''|[^'])*')\s*(?:#.*)?$/u.exec(value);
-  if (singleQuoted) return singleQuoted[1].slice(1, -1).replaceAll("''", "'");
-  return value.replace(/\s+#.*$/u, '').trim();
-}
-
-function yamlScalar(text, key) {
-  const match = new RegExp(`^\\s*${key}\\s*:\\s*(.*?)\\s*$`, 'mu').exec(String(text ?? ''));
-  return match ? parseYamlScalar(match[1]) : '';
-}
 
 function isLoopbackHost(hostname) {
   const host = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/gu, '').replace(/\.$/u, '');
@@ -67,16 +50,17 @@ function parseController(value, secret) {
   };
 }
 
-function readControllerConfig({ env = process.env, platform = process.platform } = {}) {
-  const configDir = resolveClashConfigDir(env, platform);
-  if (!configDir) return { configDir: '', configPath: '', controller: parseController('', '') };
-  const configPath = join(configDir, 'config.yaml');
-  let text = '';
-  try { text = readFileSync(configPath, 'utf8'); } catch { /* 未运行或未安装 Clash */ }
+function readControllerConfig({ env = process.env } = {}) {
+  const paths = getClashPaths({ env });
+  let state = null;
+  try { state = JSON.parse(readFileSync(paths.coreState, 'utf8')); } catch { /* 核心尚未启动 */ }
+  if (!state?.running || !state.controllerPort) {
+    return { configDir: paths.coreDir, configPath: paths.coreState, controller: parseController('', '') };
+  }
   return {
-    configDir,
-    configPath,
-    controller: parseController(yamlScalar(text, 'external-controller'), yamlScalar(text, 'secret')),
+    configDir: paths.coreDir,
+    configPath: paths.coreState,
+    controller: parseController(`127.0.0.1:${state.controllerPort}`, state.secret || ''),
   };
 }
 
@@ -156,46 +140,6 @@ function controllerRequest(path, { method = 'GET', body, env = process.env, plat
     if (payload) request.write(payload);
     request.end();
   });
-}
-
-export function listClashProfiles({ env = process.env, platform = process.platform } = {}) {
-  const configDir = resolveClashConfigDir(env, platform);
-  if (!configDir) return { ok: false, error: 'unsupported-platform', profiles: [] };
-  const profilesPath = join(configDir, 'profiles.yaml');
-  let text;
-  try { text = readFileSync(profilesPath, 'utf8'); } catch {
-    return { ok: false, error: 'clash-config-not-found', configDir, profiles: [], message: '未找到 Clash Verge 配置，请先安装并运行 Clash Verge。' };
-  }
-  const current = yamlScalar(text, 'current');
-  const lines = text.split(/\r?\n/u);
-  const itemsIndex = lines.findIndex((line) => /^items\s*:/u.test(line));
-  if (itemsIndex < 0) return { ok: true, current, configDir, profiles: [] };
-  const inline = lines[itemsIndex].replace(/^items\s*:/u, '').trim();
-  if (inline && inline !== '[]' && inline !== 'null' && inline !== '~') {
-    return { ok: false, error: 'unsupported-profile-format', configDir, profiles: [], message: '当前 profiles.yaml 使用内联格式，请在原生 Clash 客户端中管理配置。' };
-  }
-  const profiles = [];
-  let active = null;
-  for (let cursor = itemsIndex + 1; cursor < lines.length; cursor += 1) {
-    const line = lines[cursor];
-    if (/^[A-Za-z0-9_-]+\s*:/u.test(line)) break;
-    const item = /^\s*-\s*uid\s*:\s*(.*?)\s*$/u.exec(line);
-    if (item) {
-      if (active) profiles.push(active);
-      active = { uid: parseYamlScalar(item[1]), type: '', name: '', updated: '' };
-      continue;
-    }
-    if (!active) continue;
-    const field = /^\s+(uid|type|name|updated)\s*:\s*(.*?)\s*$/u.exec(line);
-    if (field) active[field[1]] = parseYamlScalar(field[2]);
-  }
-  if (active) profiles.push(active);
-  return {
-    ok: true,
-    current,
-    configDir,
-    profiles: profiles.map((profile) => ({ ...profile, selected: profile.uid === current })),
-  };
 }
 
 export async function getClashRuntimeStatus(options = {}) {

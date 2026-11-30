@@ -44,20 +44,28 @@ description: 本机 VPN 运维方法：查看连接中心、诊断后端与配�
 - 原生插件不能修改 Step 父进程代理。默认生成会话级启动片段；只有用户明确要求持久化时才给全局配置建议。
 - `/proxy status` 只读；`/proxy plan` 不写文件；`/proxy test` 才会发起一次显式网络请求。
 
-## 导入 Clash 代理文件
+## 导入 Clash 配置
 
 - `/proxy import <绝对路径>` 先调用 `proxy_import` 预览：只读文件并统计节点、provider、分组，不写盘。
-- 预览必须展示目标 Clash Verge 配置目录、导入名称和“未写入”状态；不要输出文件内容或凭据。
-- 用户明确确认后，以 `confirm: true` 再调用一次。工具会写入 `profiles/<uid>.yaml`、更新 `profiles.yaml` 并保留 `.bak` 备份。
-- 导入不等于切换：成功后提示用户在 Clash Verge Rev 中选择该配置；客户端正在运行时先重启再选择。
-- 若返回 `clash-config-not-found`，先确认已安装并运行 Clash Verge Rev；若返回 `import-failed` 且提示占用，先退出客户端再重试。
+- 预览必须展示插件独立配置目录、导入名称和“未写入”状态；不要输出文件内容或凭据。
+- 用户明确确认后，以 `confirm: true` 再调用一次。工具只写入插件 `profiles/<id>.yaml` 和 `profiles.json`。
+- 不得读取或修改本地 Clash Verge / Clash for Windows 配置。
+- `/clash import-url <URL>` 调用 `clash_profile_import_url(confirm=true)` 下载订阅并保存到插件独立目录；不要输出订阅链接令牌。
+
+## 内置 Mihomo 内核
+
+- `/clash start` 调用 `clash_core_start(confirm=true)`，只启动插件内置 Mihomo 内核。
+- `/clash stop` 调用 `clash_core_stop(confirm=true)`，只停止插件内置 Mihomo 内核。
+- 不得调用本地 Clash 图形程序、本地 Clash 内核或系统默认浏览器。
+- Windows x64 使用包内官方内核；其他平台仅按官方 manifest 下载并校验 SHA-256。
+- 内核正在运行时切换配置，需要先停止再启动。
 
 ## Clash 网页仪表盘
 
 - `/clash ui` 先调用 `clash_ui_open(confirm=true)` 启动本地回环服务，再调用 `playwright__playwright__browser_navigate` 打开返回的 `browserUrl`。
 - 必须使用 StepCode 内置浏览器；不得调用本地 Clash 图形程序或系统默认浏览器。
 - 页面使用 HttpOnly 会话 Cookie，URL 中不包含访问令牌；不要输出控制器 secret 或配置文件内容。
-- 浏览器导入文件保存在本机插件数据目录，不上传云端；`clash_gui_status` 可查看导入数量和存储位置。
+- 浏览器导入文件保存在本机插件数据目录，不上传云端；`clash_gui_status` 可查看内核状态、独立配置数量和存储位置。
 - 模式与节点选择会持久化到本地设置；核心离线时显示待同步，恢复后自动重试。
 
 ## 内置浏览器代理

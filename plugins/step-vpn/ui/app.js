@@ -1,6 +1,8 @@
 const state = {
   view: 'proxies',
   status: null,
+  core: null,
+  coreLogs: [],
   proxies: {},
   profiles: { profiles: [], current: '' },
   imports: [],
@@ -91,7 +93,7 @@ function renderSummary() {
   const profileCount = state.status?.profiles?.profiles?.length ?? 0;
   const groupCount = Object.values(state.proxies).filter((proxy) => Array.isArray(proxy?.all)).length;
   return `<section class="summary-grid">
-    <div class="summary-card"><span>核心状态</span><strong>${clash.reachable ? '运行中' : '未连接'}</strong></div>
+    <div class="summary-card"><span>核心状态</span><strong>${state.core?.running ? '运行中' : '已停止'}</strong></div>
     <div class="summary-card"><span>当前模式</span><strong>${escapeHtml(clash.mode || state.settings?.operations?.find((operation) => operation.type === 'mode')?.value || '未知')}</strong></div>
     <div class="summary-card"><span>代理组 / 配置</span><strong>${groupCount} / ${profileCount}</strong></div>
     <div class="summary-card"><span>混合端口</span><strong>${escapeHtml(clash.mixedPort ?? '—')}</strong></div>
@@ -104,7 +106,7 @@ function renderProxies() {
   const visible = groups.filter(([name, proxy]) => !query || name.toLowerCase().includes(query)
     || proxy.all.some((node) => String(node).toLowerCase().includes(query)));
   if (!visible.length) {
-    return `${renderSummary()}<div class="card empty-state"><div><strong>${groups.length ? '没有匹配的代理组' : '尚未连接到 Clash 核心'}</strong><p>${groups.length ? '试试其他关键词。' : '请确认 Clash 核心已运行，并在配置中启用回环控制器。'}</p></div></div>`;
+    return `${renderSummary()}<div class="card empty-state"><div><strong>${groups.length ? '没有匹配的代理组' : '内置内核尚未启动'}</strong><p>${groups.length ? '试试其他关键词。' : '请先在“配置”中导入并启用配置，然后点击右上角“启动内核”。'}</p>${state.core?.running ? '' : '<button class="primary-button" data-action="core-start">启动内置内核</button>'}</div></div>`;
   }
   return `${renderSummary()}<div class="toolbar"><p>共 ${visible.length} 个代理组，点击节点即可切换。</p><input id="proxy-search" class="search" type="search" placeholder="搜索代理组或节点" value="${escapeHtml(state.search)}"></div>
     <section class="proxy-groups">${visible.map(([name, proxy]) => {
@@ -126,26 +128,20 @@ function renderProxies() {
 
 function renderProfiles() {
   const profiles = state.profiles?.profiles ?? [];
-  const imports = state.imports ?? [];
   return `<section class="card">
-    <div class="card-header"><div><h2>本地导入</h2><p class="meta">文件持久保存在本机插件数据目录，不会上传云端。</p></div><button class="primary-button" data-action="import">导入配置</button></div>
+    <div class="card-header"><div><h2>插件独立配置</h2><p class="meta">仅保存在插件数据目录，不与本地 Clash 客户端共享，也不会上传云端。</p></div><button class="primary-button" data-action="import">导入文件</button></div>
     <div class="card-body">
-      ${imports.length ? `<div class="profile-grid">${imports.map((entry) => `<article class="profile-card selected">
-        <span class="badge green">本地持久化</span>
-        <h3>${escapeHtml(entry.name)}</h3>
-        <p>${formatBytes(entry.bytes)} · ${escapeHtml(formatTime(entry.importedAt))}</p>
-        <p>${entry.clashImported ? '已同步写入 Clash Verge 配置目录' : '已保存到插件本地目录，等待 Clash 配置目录可用'}</p>
-      </article>`).join('')}</div>` : '<div class="empty-state"><div><strong>还没有本地导入文件</strong><p>导入的 YAML/JSON 配置会先保存到本机，再尝试同步到 Clash Verge。</p><button class="primary-button" data-action="import">导入配置</button></div></div>'}
-    </div>
-  </section>
-  <section class="card">
-    <div class="card-header"><div><h2>Clash Verge 配置</h2><p class="meta">来自本机 Clash Verge 配置目录。</p></div></div>
-    <div class="card-body">
-      ${profiles.length ? `<div class="profile-grid">${profiles.map((profile) => `<article class="profile-card ${profile.selected ? 'selected' : ''}">
-        <span class="badge ${profile.selected ? 'green' : ''}">${profile.selected ? '当前配置' : escapeHtml(profile.type || 'profile')}</span>
-        <h3>${escapeHtml(profile.name || profile.uid || '未命名配置')}</h3>
-        <p>${escapeHtml(profile.updated || '未记录更新时间')}</p>
-      </article>`).join('')}</div>` : '<div class="empty-state"><div><strong>还没有 Clash Verge 配置</strong><p>可先通过本地导入保存配置文件。</p></div></div>'}
+      <div class="toolbar"><input id="subscription-url" class="search" type="url" placeholder="https://example.com/subscription.yaml"><button class="secondary-button" data-action="import-url">导入链接</button></div>
+      <div class="profile-grid">${profiles.length ? profiles.map((profile) => `<article class="profile-card ${profile.selected ? 'selected' : ''}">
+        <span class="badge ${profile.selected ? 'green' : ''}">${profile.selected ? '当前配置' : escapeHtml(profile.source === 'url' ? '订阅配置' : '本地配置')}</span>
+        <h3>${escapeHtml(profile.name || '未命名配置')}</h3>
+        <p>${formatBytes(profile.bytes)} · ${escapeHtml(formatTime(profile.importedAt))}</p>
+        <p>${profile.sourceHost ? `来源：${escapeHtml(profile.sourceHost)}` : '来源：本地文件'}</p>
+        <div class="profile-actions">
+          ${profile.selected ? '' : `<button class="primary-button" data-action="select-profile" data-id="${escapeHtml(profile.id)}">启用配置</button>`}
+          <button class="danger-button" data-action="delete-profile" data-id="${escapeHtml(profile.id)}">删除</button>
+        </div>
+      </article>`).join('') : '<div class="empty-state"><div><strong>还没有插件配置</strong><p>通过文件或订阅链接导入 Clash YAML/JSON 配置。</p><button class="primary-button" data-action="import">导入文件</button></div></div>'}</div>
     </div>
   </section>`;
 }
@@ -177,13 +173,18 @@ function renderRules() {
 
 function renderLogs() {
   return `<section class="card">
-    <div class="card-header"><div><h2>界面操作日志</h2><p class="meta">当前显示 StepCode 仪表盘操作日志；实时核心日志可在控制器日志接口可用后扩展。</p></div></div>
+    <div class="card-header"><div><h2>Mihomo 核心日志</h2><p class="meta">来自插件内置内核，不读取本地 Clash 客户端日志。</p></div><button class="secondary-button" data-action="refresh-logs">刷新日志</button></div>
+    <div class="card-body"><div class="log-terminal">${state.coreLogs.length ? state.coreLogs.map((line) => `<div class="log-line">${escapeHtml(line)}</div>`).join('') : '暂无核心日志。'}</div></div>
+  </section>
+  <section class="card">
+    <div class="card-header"><div><h2>界面操作日志</h2><p class="meta">当前 StepCode 仪表盘操作记录。</p></div></div>
     <div class="card-body"><div class="log-terminal">${state.logs.length ? state.logs.map((entry) => `<div class="log-line ${escapeHtml(entry.level)}"><span class="secondary">${escapeHtml(entry.time)}</span>  ${escapeHtml(entry.message)}</div>`).join('') : '暂无界面操作日志。'}</div></div>
   </section>`;
 }
 
 function renderSettings() {
   const clash = state.status?.clash;
+  const core = state.core;
   const profiles = state.status?.profiles;
   const storage = state.storage;
   const settings = state.settings;
@@ -191,9 +192,12 @@ function renderSettings() {
   const lastSyncedAt = settings?.operations?.map((operation) => operation.lastSyncedAt).filter(Boolean).sort().at(-1) || '';
   const rows = [
     ['界面入口', 'StepCode 内置浏览器', '已启用'],
+    ['内置内核', core?.running ? `运行中 · ${escapeHtml(core.runtimeVersion || core.version)}` : '已停止', core?.running ? '运行中' : '已停止'],
+    ['内核文件', escapeHtml(core?.binaryPath || '—'), core?.bundled ? '插件自带' : '官方下载'],
     ['核心控制器', clash?.controller?.allowed ? escapeHtml(clash.controller.endpoint) : escapeHtml(clash?.controller?.reason || '未配置'), clash?.reachable ? '已连接' : '未连接'],
+    ['当前配置', escapeHtml(core?.activeProfileName || profiles?.profiles?.find((profile) => profile.selected)?.name || '未选择'), ''],
     ['本地数据目录', escapeHtml(storage?.dataDir || '—'), '仅本机'],
-    ['本地导入', `${storage?.importCount ?? 0} 个文件 · ${formatBytes(storage?.totalBytes ?? 0)}`, '已持久化'],
+    ['独立配置', `${profiles?.profiles?.length ?? 0} 个 · 不与本地 Clash 共享`, '已隔离'],
     ['云端上传', '从未上传，导入内容只写入本机文件', '本地'],
     ['设置同步', pending ? `待同步 ${pending} 项` : '所有设置已同步', pending ? '待同步' : '已同步'],
     ['最近同步', escapeHtml(formatTime(lastSyncedAt)), ''],
@@ -201,12 +205,12 @@ function renderSettings() {
     ['本地界面', '127.0.0.1 · HttpOnly Cookie · 禁止跨域', '安全'],
   ];
   return `<section class="summary-grid">
-    <div class="summary-card"><span>界面入口</span><strong>内置浏览器</strong></div>
-    <div class="summary-card"><span>核心版本</span><strong>${escapeHtml(clash?.version || '—')}</strong></div>
-    <div class="summary-card"><span>本地文件</span><strong>${storage?.importCount ?? 0}</strong></div>
+    <div class="summary-card"><span>内置内核</span><strong>${core?.running ? '运行中' : '已停止'}</strong></div>
+    <div class="summary-card"><span>核心版本</span><strong>${escapeHtml(core?.runtimeVersion || core?.version || '—')}</strong></div>
+    <div class="summary-card"><span>独立配置</span><strong>${profiles?.profiles?.length ?? 0}</strong></div>
     <div class="summary-card"><span>待同步设置</span><strong>${pending}</strong></div>
   </section>
-  <section class="card"><div class="card-header"><div><h2>本地持久化与同步</h2><p class="meta">导入文件和设置改动只保存在本机；核心可用时自动同步。</p></div>${pending ? '<button class="primary-button" data-action="sync">立即同步</button>' : ''}</div><div class="card-body settings-list">${rows.map(([label, value, badge]) => `<div class="setting-row"><div><strong>${label}</strong><span>${value}</span></div>${badge ? `<span class="badge ${['已连接', '安全', '已启用', '已持久化', '本地', '已同步'].includes(badge) ? 'green' : badge === '待同步' ? 'yellow' : ''}">${badge}</span>` : ''}</div>`).join('')}</div></section>`;
+  <section class="card"><div class="card-header"><div><h2>内核、持久化与同步</h2><p class="meta">插件独立管理 Mihomo 内核和配置，不调用本地 Clash 客户端内核。</p></div><div class="profile-actions"><button class="${core?.running ? 'danger-button' : 'primary-button'}" data-action="${core?.running ? 'core-stop' : 'core-start'}">${core?.running ? '停止内核' : '启动内核'}</button>${pending ? '<button class="primary-button" data-action="sync">立即同步</button>' : ''}</div></div><div class="card-body settings-list">${rows.map(([label, value, badge]) => `<div class="setting-row"><div><strong>${label}</strong><span>${value}</span></div>${badge ? `<span class="badge ${['已连接', '安全', '已启用', '已隔离', '本地', '已同步', '运行中', '插件自带'].includes(badge) ? 'green' : badge === '待同步' ? 'yellow' : ''}">${badge}</span>` : ''}</div>`).join('')}</div></section>`;
 }
 
 function render() {
@@ -214,6 +218,9 @@ function render() {
   document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === state.view));
   const activeMode = state.status?.clash?.mode || state.settings?.operations?.find((operation) => operation.type === 'mode')?.value;
   document.querySelectorAll('[data-mode]').forEach((button) => button.classList.toggle('active', button.dataset.mode === activeMode));
+  const coreToggle = document.querySelector('#core-toggle-button');
+  coreToggle.textContent = state.core?.running ? '停止内核' : '启动内核';
+  coreToggle.className = state.core?.running ? 'danger-button' : 'secondary-button';
   if (state.loading) {
     renderLoading();
     return;
@@ -228,6 +235,7 @@ function render() {
 
 async function loadStatus() {
   state.status = await api('/api/status');
+  state.core = state.status.core ?? null;
   state.profiles = state.status.profiles ?? { profiles: [], current: '' };
   state.imports = state.status.imports ?? [];
   state.storage = state.status.storage ?? null;
@@ -235,11 +243,13 @@ async function loadStatus() {
   state.sync = state.status.sync ?? null;
   const clash = state.status.clash;
   const status = document.querySelector('#core-status');
-  status.textContent = clash.reachable ? '核心已连接' : '核心未连接';
-  status.className = `status-pill ${clash.reachable ? 'good' : 'warn'}`;
-  if (!clash.reachable) {
-    const detail = clash.controller.reason || '请确认 Clash 核心已运行，并已在配置中启用回环控制器。';
-    setNotice(`Clash 核心未连接：${detail}`);
+  status.textContent = state.core?.running ? '内置内核运行中' : '内置内核已停止';
+  status.className = `status-pill ${state.core?.running ? 'good' : 'warn'}`;
+  if (!state.core?.running) {
+    setNotice('内置 Mihomo 内核尚未启动。请先导入并启用配置，然后点击“启动内核”。');
+  } else if (!clash.reachable) {
+    const detail = clash.controller.reason || '内核已启动，但控制器暂不可用。';
+    setNotice(`核心控制器未连接：${detail}`);
   } else {
     setNotice('', true);
   }
@@ -260,15 +270,21 @@ async function loadRules() {
   state.rules = result.data?.rules ?? [];
 }
 
+async function loadCoreLogs() {
+  const result = await api('/api/core/logs');
+  state.coreLogs = result.logs ?? [];
+}
+
 async function loadView() {
   state.loading = true;
   state.search = '';
   render();
   try {
     await loadStatus();
-    if (state.view === 'proxies') await loadProxies();
-    if (state.view === 'connections') await loadConnections();
-    if (state.view === 'rules') await loadRules();
+    if (state.core?.running && state.view === 'proxies') await loadProxies();
+    if (state.core?.running && state.view === 'connections') await loadConnections();
+    if (state.core?.running && state.view === 'rules') await loadRules();
+    if (state.view === 'logs') await loadCoreLogs();
     log(`已加载${viewTitles[state.view]}视图`);
   } catch (error) {
     setNotice(error.message, false);
@@ -340,6 +356,68 @@ async function syncSettings() {
   }
 }
 
+async function toggleCore() {
+  try {
+    const running = state.core?.running;
+    notify(running ? '正在停止内置内核…' : '正在启动内置内核…');
+    const result = await api(running ? '/api/core/stop' : '/api/core/start', { method: 'POST' });
+    notify(result.message || (running ? '内核已停止' : '内核已启动'));
+    log(result.message || (running ? '停止内置内核' : '启动内置内核'));
+    await loadStatus();
+    if (state.core?.running && state.view === 'proxies') await loadProxies();
+    render();
+  } catch (error) {
+    notify(error.message, true);
+    log(error.message, 'error');
+  }
+}
+
+async function importProfileFromUrl() {
+  const input = document.querySelector('#subscription-url');
+  const url = input?.value?.trim();
+  if (!url) {
+    notify('请输入订阅链接', true);
+    return;
+  }
+  try {
+    notify('正在下载订阅配置…');
+    const result = await api('/api/import-url', { method: 'POST', body: JSON.stringify({ url }) });
+    notify(result.message || '订阅配置已导入');
+    log('通过 URL 导入订阅配置');
+    await loadStatus();
+    render();
+  } catch (error) {
+    notify(error.message, true);
+    log(error.message, 'error');
+  }
+}
+
+async function selectProfile(id) {
+  try {
+    const result = await api('/api/profiles/select', { method: 'POST', body: JSON.stringify({ id }) });
+    state.profiles = result;
+    notify('配置已启用；若内核正在运行，请重启内核后生效');
+    log('启用插件独立配置');
+    render();
+  } catch (error) {
+    notify(error.message, true);
+    log(error.message, 'error');
+  }
+}
+
+async function deleteProfile(id) {
+  try {
+    const result = await api(`/api/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    state.profiles = result;
+    notify('配置已删除');
+    log('删除插件独立配置');
+    render();
+  } catch (error) {
+    notify(error.message, true);
+    log(error.message, 'error');
+  }
+}
+
 async function importProfile(file) {
   if (!file) return;
   if (file.size > 16 * 1024 * 1024) {
@@ -373,6 +451,7 @@ function bindEvents() {
     if (button) changeMode(button.dataset.mode);
   });
   document.querySelector('#refresh-button').addEventListener('click', loadView);
+  document.querySelector('#core-toggle-button').addEventListener('click', toggleCore);
   content.addEventListener('click', (event) => {
     const testButton = event.target.closest('[data-test-node]');
     if (testButton) {
@@ -385,10 +464,16 @@ function bindEvents() {
       selectNode(node.dataset.group, node.dataset.node);
       return;
     }
-    const action = event.target.closest('[data-action]')?.dataset.action;
+    const actionTarget = event.target.closest('[data-action]');
+    const action = actionTarget?.dataset.action;
     if (action === 'import') fileInput.click();
+    if (action === 'import-url') importProfileFromUrl();
+    if (action === 'select-profile') selectProfile(actionTarget.dataset.id);
+    if (action === 'delete-profile') deleteProfile(actionTarget.dataset.id);
+    if (action === 'core-start' || action === 'core-stop') toggleCore();
     if (action === 'sync') syncSettings();
     if (action === 'refresh-connections') loadConnections().then(render).catch((error) => notify(error.message, true));
+    if (action === 'refresh-logs') loadCoreLogs().then(render).catch((error) => notify(error.message, true));
   });
   content.addEventListener('keydown', (event) => {
     if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-node]')) {

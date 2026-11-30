@@ -32,7 +32,7 @@ $PackageRoot = Join-Path $StageRoot 'step-vpn'
 New-Item -ItemType Directory -Path $PackageRoot | Out-Null
 
 try {
-  $items = @('step.plugin.json', 'commands', 'server', 'skills', 'ui', 'README.md', 'CHANGELOG.md', 'LICENSE')
+  $items = @('step.plugin.json', 'commands', 'server', 'skills', 'ui', 'core', 'README.md', 'CHANGELOG.md', 'LICENSE')
   foreach ($item in $items) {
     $source = Join-Path $PluginRoot $item
     if (-not (Test-Path -LiteralPath $source)) {
@@ -77,6 +77,22 @@ try {
     if (-not (Test-Path -LiteralPath $argPath -PathType Leaf)) {
       throw "MCP server argument does not exist in the package: $arg"
     }
+  }
+
+  $coreManifestPath = Join-Path $PackageRoot 'core\manifest.json'
+  if (-not (Test-Path -LiteralPath $coreManifestPath -PathType Leaf)) {
+    throw 'Mihomo core manifest not found'
+  }
+  $coreManifest = Get-Content -LiteralPath $coreManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($coreManifest.name -ne 'mihomo' -or $coreManifest.version -notmatch '^v\d+\.\d+\.\d+$') {
+    throw 'Invalid Mihomo core manifest'
+  }
+  $bundledCore = Join-Path $PackageRoot 'core\win32-x64\mihomo.exe'
+  if (-not (Test-Path -LiteralPath $bundledCore -PathType Leaf)) {
+    throw 'Bundled Mihomo Windows x64 core not found'
+  }
+  if (-not (Test-Path -LiteralPath (Join-Path $PackageRoot 'core\LICENSE.mihomo') -PathType Leaf)) {
+    throw 'Mihomo license not found'
   }
 
   $ZipPath = Join-Path $OutputDirectory "step-vpn-$version.zip"
