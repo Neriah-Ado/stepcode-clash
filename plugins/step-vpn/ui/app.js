@@ -7,6 +7,7 @@ const state = {
   profiles: { profiles: [], current: '' },
   imports: [],
   storage: null,
+  browserProxy: null,
   settings: { operations: [], pendingCount: 0 },
   sync: null,
   connections: [],
@@ -33,6 +34,7 @@ const notice = document.querySelector('#notice');
 const toast = document.querySelector('#toast');
 const title = document.querySelector('#view-title');
 const fileInput = document.querySelector('#import-file');
+const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 const viewTitles = {
   home: '首页', proxies: '代理', profiles: '订阅', connections: '连接',
   rules: '规则', logs: '日志', test: '测试', settings: '设置',
@@ -46,6 +48,30 @@ function escapeHtml(value) {
 
 function icon(name, className = '') {
   return `<svg${className ? ` class="${className}"` : ''} aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+
+function motionAllowed() {
+  return !motionQuery.matches;
+}
+
+function animateElement(element, keyframes, options) {
+  if (!element || !motionAllowed() || typeof element.animate !== 'function') return null;
+  return element.animate(keyframes, options);
+}
+
+function animateViewIn() {
+  animateElement(content, [
+    { opacity: 0, transform: 'translateY(12px) scale(0.996)' },
+    { opacity: 1, transform: 'translateY(0) scale(1)' },
+  ], { duration: 560, easing: 'cubic-bezier(0.3, 0, 0.7, 1)' });
+}
+
+function pulseElement(element) {
+  animateElement(element, [
+    { transform: 'scale(1)' },
+    { transform: 'scale(1.035)' },
+    { transform: 'scale(1)' },
+  ], { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
 }
 
 async function api(path, options = {}) {
@@ -74,12 +100,31 @@ function notify(message, error = false) {
   toast.textContent = message;
   toast.className = `toast${error ? ' error' : ''}`;
   clearTimeout(notify.timer);
-  notify.timer = setTimeout(() => { toast.className = 'toast hidden'; }, 3600);
+  notify.animation?.cancel();
+  notify.animation = animateElement(toast, [
+    { opacity: 0, transform: 'translateY(18px) scale(0.96)' },
+    { opacity: 1, transform: 'translateY(0) scale(1)' },
+  ], { duration: 520, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  notify.timer = setTimeout(() => {
+    const hide = animateElement(toast, [
+      { opacity: 1, transform: 'translateY(0) scale(1)' },
+      { opacity: 0, transform: 'translateY(10px) scale(0.98)' },
+    ], { duration: 220, easing: 'cubic-bezier(0.3, 0, 0.7, 1)', fill: 'forwards' });
+    if (hide) hide.onfinish = () => { toast.className = 'toast hidden'; };
+    else toast.className = 'toast hidden';
+  }, 3600);
 }
 
 function setNotice(message = '', good = false) {
   notice.textContent = message;
   notice.className = `notice${message ? (good ? ' good' : '') : ' hidden'}`;
+  notice.animation?.cancel();
+  if (message) {
+    notice.animation = animateElement(notice, [
+      { opacity: 0, transform: 'translateY(-8px)' },
+      { opacity: 1, transform: 'translateY(0)' },
+    ], { duration: 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  }
 }
 
 function formatBytes(bytes) {
@@ -141,7 +186,11 @@ function activeMode() {
 }
 
 function renderLoading() {
-  content.innerHTML = '<div class="card loading">正在读取本机 Clash 状态…</div>';
+  content.innerHTML = `<section class="loading-grid" aria-label="正在读取本机 Clash 状态">
+    <div class="skeleton-card"><div class="skeleton title"></div><div class="skeleton medium"></div><div class="skeleton"></div><div class="skeleton short"></div></div>
+    <div class="skeleton-card"><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton medium"></div><div class="skeleton short"></div></div>
+    <div class="skeleton-card wide"><div class="skeleton title"></div><div class="skeleton"></div><div class="skeleton medium"></div></div>
+  </section>`;
 }
 
 function renderSummary() {
@@ -169,8 +218,8 @@ function trafficChart() {
     <line class="chart-grid" x1="0" y1="12" x2="600" y2="12"/>
     <line class="chart-grid" x1="0" y1="64" x2="600" y2="64"/>
     <polygon class="chart-area" points="${area}"/>
-    <polyline class="chart-upload" points="${upPoints}"/>
-    <polyline class="chart-download" points="${downPoints}"/>
+    <polyline class="chart-upload" pathLength="1" points="${upPoints}"/>
+    <polyline class="chart-download" pathLength="1" points="${downPoints}"/>
   </svg>`;
 }
 
@@ -188,6 +237,8 @@ function renderHome() {
     direct: '所有流量直接连接，不经过代理。',
   };
   const proxyConfigured = state.status?.stepProxy?.effective?.configured === true;
+  const virtualNicActive = state.browserProxy?.virtualNicActive === true;
+  const virtualNicEndpoint = state.browserProxy?.coreEndpoint || '';
   return `<section class="dashboard-grid">
     <article class="card">
       <div class="card-header"><div class="section-title">${icon('profile')}<h2>当前配置</h2></div><button class="secondary-button" data-action="go-profiles">管理订阅</button></div>
@@ -220,8 +271,9 @@ function renderHome() {
     <article class="card network-card">
       <div class="card-header"><div class="section-title">${icon('network')}<h2>网络设置</h2></div></div>
       <div class="card-body">
-        <div class="segmented"><button class="active" type="button">${icon('network')}系统代理</button><button type="button" disabled title="插件暂不管理系统代理或 TUN">${icon('shield')}虚拟网卡模式</button></div>
-        <div class="info-strip">插件不修改 Windows 系统代理，仅通过回环控制器操作内置 Mihomo 内核。</div>
+        <div class="segmented"><button class="${virtualNicActive ? '' : 'active'}" type="button">${icon('network')}系统代理</button><button class="${virtualNicActive ? 'active' : ''}" type="button" data-action="toggle-virtual-nic">${icon('shield')}虚拟网卡模式</button></div>
+        <div class="info-strip">${virtualNicActive ? `仅 StepCode 内置浏览器通过 ${escapeHtml(virtualNicEndpoint)} 路由，不修改系统代理，也不启用系统 TUN。` : '虚拟网卡模式仅作用于 StepCode 内置浏览器，通过 Playwright MCP 代理注入实现，不修改 Windows 系统代理。'}</div>
+        <div class="toggle-row"><span>虚拟网卡模式（仅内置浏览器）</span><label class="toggle"><input type="checkbox" data-action="toggle-virtual-nic"${virtualNicActive ? ' checked' : ''}><i></i></label></div>
         <div class="toggle-row"><span>Step Code 代理已配置</span><label class="toggle"><input type="checkbox"${proxyConfigured ? ' checked' : ''} disabled><i></i></label></div>
       </div>
     </article>
@@ -242,12 +294,12 @@ function renderHome() {
       <div class="card-header"><div class="section-title">${icon('traffic')}<h2>流量统计</h2></div><span class="time-range">10 分钟</span></div>
       <div class="traffic-chart">${trafficChart()}</div>
       <div class="traffic-metrics">
-        <div class="traffic-metric"><span class="metric-icon upload">${icon('upload')}</span><div><small>上传速度</small><strong>${formatSpeed(state.trafficSpeeds.upload)}</strong></div></div>
-        <div class="traffic-metric"><span class="metric-icon download">${icon('download')}</span><div><small>下载速度</small><strong>${formatSpeed(state.trafficSpeeds.download)}</strong></div></div>
-        <div class="traffic-metric"><span class="metric-icon total-upload">${icon('upload')}</span><div><small>上传量</small><strong>${formatBytes(state.trafficTotals.upload)}</strong></div></div>
-        <div class="traffic-metric"><span class="metric-icon total-download">${icon('download')}</span><div><small>下载量</small><strong>${formatBytes(state.trafficTotals.download)}</strong></div></div>
-        <div class="traffic-metric"><span class="metric-icon connection">${icon('link')}</span><div><small>活跃连接</small><strong>${state.connections.length}</strong></div></div>
-        <div class="traffic-metric"><span class="metric-icon memory">${icon('cpu')}</span><div><small>内核占用</small><strong>${formatBytes(state.memory)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon upload">${icon('upload')}</span><div><small>上传速度</small><strong data-metric="upload-speed">${formatSpeed(state.trafficSpeeds.upload)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon download">${icon('download')}</span><div><small>下载速度</small><strong data-metric="download-speed">${formatSpeed(state.trafficSpeeds.download)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon total-upload">${icon('upload')}</span><div><small>上传量</small><strong data-metric="upload-total">${formatBytes(state.trafficTotals.upload)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon total-download">${icon('download')}</span><div><small>下载量</small><strong data-metric="download-total">${formatBytes(state.trafficTotals.download)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon connection">${icon('link')}</span><div><small>活跃连接</small><strong data-metric="connections">${state.connections.length}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon memory">${icon('cpu')}</span><div><small>内核占用</small><strong data-metric="memory">${formatBytes(state.memory)}</strong></div></div>
       </div>
     </article>
   </section>`;
@@ -369,6 +421,7 @@ function renderSettings() {
     ['设置同步', pending ? `待同步 ${pending} 项` : '所有设置已同步', pending ? '待同步' : '已同步'],
     ['最近同步', escapeHtml(formatTime(lastSyncedAt)), ''],
     ['Step Code 代理', escapeHtml(state.status?.stepProxy?.effective?.endpoint || '未配置'), escapeHtml(state.status?.stepProxy?.effective?.source || '')],
+    ['虚拟网卡模式', state.browserProxy?.virtualNicActive ? `仅内置浏览器 · ${escapeHtml(state.browserProxy.coreEndpoint)}` : '未开启', state.browserProxy?.virtualNicActive ? '浏览器' : '关闭'],
     ['本地界面', '127.0.0.1 · HttpOnly Cookie · 禁止跨域', '安全'],
   ];
   return `<section class="summary-grid">
@@ -387,6 +440,7 @@ function render() {
   const coreToggle = document.querySelector('#core-toggle-button');
   coreToggle.textContent = state.core?.running ? '停止内核' : '启动内核';
   coreToggle.className = state.core?.running ? 'danger-button' : 'secondary-button';
+  document.querySelector('#refresh-button')?.classList.toggle('is-loading', state.loading);
   if (state.loading) {
     renderLoading();
     return;
@@ -407,6 +461,7 @@ async function loadStatus() {
   state.profiles = state.status.profiles ?? { profiles: [], current: '' };
   state.imports = state.status.imports ?? [];
   state.storage = state.status.storage ?? null;
+  state.browserProxy = state.status.browserProxy ?? null;
   state.settings = state.status.settings ?? { operations: [], pendingCount: 0 };
   state.sync = state.status.sync ?? null;
   const clash = state.status.clash;
@@ -444,26 +499,16 @@ async function loadCoreLogs() {
 }
 
 async function loadTraffic() {
-  if (!state.core?.running) {
-    state.connections = [];
-    state.trafficTotals = { upload: 0, download: 0 };
-    state.trafficSpeeds = { upload: 0, download: 0 };
-    state.memory = 0;
-    return;
-  }
   if (state.trafficBusy) return;
   state.trafficBusy = true;
   try {
-    const [connections, memory] = await Promise.all([
-      api('/api/connections'),
-      api('/api/memory').catch(() => ({ data: { memory: 0 } })),
-    ]);
-    state.connections = connections.data?.connections ?? [];
+    const connections = await api('/api/connections');
+    state.connections = Array.isArray(connections.data?.connections) ? connections.data.connections : [];
     state.trafficTotals = {
-      upload: Number(connections.data?.upload ?? 0),
-      download: Number(connections.data?.download ?? 0),
+      upload: Number(connections.data?.uploadTotal ?? 0),
+      download: Number(connections.data?.downloadTotal ?? 0),
     };
-    state.memory = Number(memory.data?.memory ?? 0);
+    state.memory = Number(connections.data?.memory ?? 0);
     const now = Date.now();
     if (state.lastTrafficTotals && state.lastTrafficAt) {
       const elapsed = Math.max(1, (now - state.lastTrafficAt) / 1000);
@@ -476,6 +521,11 @@ async function loadTraffic() {
     state.lastTrafficAt = now;
     state.traffic.push({ up: state.trafficSpeeds.upload, down: state.trafficSpeeds.download });
     state.traffic = state.traffic.slice(-120);
+  } catch {
+    state.connections = [];
+    state.trafficTotals = { upload: 0, download: 0 };
+    state.trafficSpeeds = { upload: 0, download: 0 };
+    state.memory = 0;
   } finally {
     state.trafficBusy = false;
   }
@@ -486,19 +536,51 @@ function stopTrafficPolling() {
   state.trafficTimer = null;
 }
 
+function setMetric(name, value) {
+  const element = document.querySelector(`[data-metric="${name}"]`);
+  if (!element || element.textContent === value) return;
+  element.textContent = value;
+  animateElement(element, [
+    { opacity: 0.35, transform: 'translateY(4px)' },
+    { opacity: 1, transform: 'translateY(0)' },
+  ], { duration: 360, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+}
+
+function updateTrafficDom() {
+  if (state.view !== 'home') return;
+  const samples = state.traffic.length > 1 ? state.traffic : [{ up: 0, down: 0 }, { up: 0, down: 0 }];
+  const max = Math.max(1, ...samples.flatMap((sample) => [sample.up, sample.down]));
+  const point = (value, index) => `${(index / (samples.length - 1)) * 600},${116 - (value / max) * 104}`;
+  const upPoints = samples.map((sample, index) => point(sample.up, index)).join(' ');
+  const downPoints = samples.map((sample, index) => point(sample.down, index)).join(' ');
+  document.querySelector('.chart-upload')?.setAttribute('points', upPoints);
+  document.querySelector('.chart-download')?.setAttribute('points', downPoints);
+  document.querySelector('.chart-area')?.setAttribute('points', `0,116 ${upPoints} 600,116`);
+  setMetric('upload-speed', formatSpeed(state.trafficSpeeds.upload));
+  setMetric('download-speed', formatSpeed(state.trafficSpeeds.download));
+  setMetric('upload-total', formatBytes(state.trafficTotals.upload));
+  setMetric('download-total', formatBytes(state.trafficTotals.download));
+  setMetric('connections', String(state.connections.length));
+  setMetric('memory', formatBytes(state.memory));
+}
+
 function startTrafficPolling() {
   stopTrafficPolling();
-  if (state.view !== 'home' || !state.core?.running) return;
+  if (state.view !== 'home') return;
   state.trafficTimer = setInterval(async () => {
     try {
       await loadTraffic();
-      if (state.view === 'home') render();
+      updateTrafficDom();
     } catch { /* keep the last successful snapshot */ }
   }, 2000);
 }
 
 async function loadView() {
   stopTrafficPolling();
+  animateElement(content, [
+    { opacity: 1, transform: 'translateY(0)' },
+    { opacity: 0, transform: 'translateY(-6px)' },
+  ], { duration: 120, easing: 'cubic-bezier(0.3, 0, 0.7, 1)' });
   state.loading = true;
   state.search = '';
   render();
@@ -519,6 +601,7 @@ async function loadView() {
   } finally {
     state.loading = false;
     render();
+    animateViewIn();
     if (state.view === 'home') startTrafficPolling();
   }
 }
@@ -568,6 +651,7 @@ async function changeMode(mode) {
     log(`切换代理模式：${mode}${result.applied ? '' : '（本地已保存，待同步）'}`);
     await loadStatus();
     render();
+    document.querySelectorAll('.mode-switch button.active').forEach(pulseElement);
   } catch (error) {
     notify(error.message, true);
     log(error.message, 'error');
@@ -600,7 +684,27 @@ async function toggleCore() {
     if (state.core?.running && (state.view === 'proxies' || state.view === 'home' || state.view === 'test')) await loadProxies();
     if (state.core?.running && state.view === 'home') await loadTraffic();
     render();
+    pulseElement(document.querySelector('#core-status'));
     if (state.view === 'home') startTrafficPolling();
+  } catch (error) {
+    notify(error.message, true);
+    log(error.message, 'error');
+  }
+}
+
+async function toggleVirtualNic() {
+  try {
+    const enabled = state.browserProxy?.virtualNicActive !== true;
+    notify(enabled ? '正在开启虚拟网卡模式…' : '正在关闭虚拟网卡模式…');
+    const result = await api('/api/browser-proxy/virtual-nic', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    });
+    state.browserProxy = result.status ?? state.browserProxy;
+    notify(result.message || (enabled ? '虚拟网卡模式已开启' : '虚拟网卡模式已关闭'));
+    log(enabled ? '开启虚拟网卡模式（仅内置浏览器）' : '关闭虚拟网卡模式（仅内置浏览器）');
+    if (result.restartRequired) setNotice('虚拟网卡配置已写入 Playwright MCP，请重启 StepCode 或新建会话使内置浏览器生效。');
+    render();
   } catch (error) {
     notify(error.message, true);
     log(error.message, 'error');
@@ -712,6 +816,7 @@ function bindEvents() {
     if (action === 'delete-profile') deleteProfile(actionTarget.dataset.id);
     if (action === 'core-start' || action === 'core-stop') toggleCore();
     if (action === 'sync') syncSettings();
+    if (action === 'toggle-virtual-nic') toggleVirtualNic();
     if (action === 'go-profiles') { state.view = 'profiles'; loadView(); }
     if (action === 'run-test') testDelay(state.testNode);
     if (action === 'refresh-connections') loadConnections().then(render).catch((error) => notify(error.message, true));

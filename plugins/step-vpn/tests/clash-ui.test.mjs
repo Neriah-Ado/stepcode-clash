@@ -66,6 +66,15 @@ test('本地仪表盘仅允许回环 Host 与有效会话 Cookie API', async (t)
   assert.equal(payload.core.bundled, true);
   assert.equal(payload.profiles.isolated, true);
   assert.equal(payload.profiles.profiles.length, 0);
+  assert.equal(payload.browserProxy.virtualNicActive, false);
+  const virtualNic = await fetch(`${instance.url}api/browser-proxy/virtual-nic`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(virtualNic.status, 409);
+  const virtualNicPayload = await virtualNic.json();
+  assert.equal(virtualNicPayload.error, 'core-not-running');
 });
 
 test('仪表盘静态资源使用 Clash Verge 风格首页且无内联样式', async (t) => {
@@ -73,10 +82,18 @@ test('仪表盘静态资源使用 Clash Verge 风格首页且无内联样式', a
   const instance = await startClashUiServer({ env, platform: 'win32' });
   const page = await (await fetch(instance.url)).text();
   const app = await (await fetch(`${instance.url}app.js`)).text();
+  const styles = await (await fetch(`${instance.url}styles.css`)).text();
   assert.match(page, /data-view="home"/u);
   assert.match(page, /data-view="test"/u);
   assert.match(app, /function renderHome/u);
   assert.match(app, /function trafficChart/u);
+  assert.match(app, /function updateTrafficDom/u);
+  assert.match(app, /uploadTotal/u);
+  assert.match(app, /downloadTotal/u);
+  assert.match(app, /toggle-virtual-nic/u);
+  assert.match(app, /prefers-reduced-motion/u);
+  assert.match(styles, /@keyframes drawLine/u);
+  assert.match(styles, /prefers-reduced-motion: reduce/u);
   assert.doesNotMatch(app, /style=/u);
 });
 

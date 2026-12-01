@@ -23,6 +23,7 @@ import {
   updateClashSetting,
 } from './clash-store.mjs';
 import { getProxyCard } from './proxy.mjs';
+import { ensureBrowserProxyOverride, getBrowserProxyStatus, removeBrowserProxyOverride } from './browser-proxy.mjs';
 import {
   getClashConnections,
   getClashMemory,
@@ -147,7 +148,9 @@ async function handleApi(request, response, pathname, context) {
           sync = { ok: false, pending: sync.settings.pendingCount, synced: 0, errors: [{ id: 'store', reason: String(error?.message ?? error) }], settings: getClashSettings({ env }) };
         }
       }
-      sendJson(response, 200, { ok: true, clash, core, profiles, stepProxy, storage, imports, settings: sync.settings, sync });
+      const coreEndpoint = core.running && core.mixedPort ? `http://127.0.0.1:${core.mixedPort}` : '';
+      const browserProxy = getBrowserProxyStatus({ env, coreEndpoint });
+      sendJson(response, 200, { ok: true, clash, core, profiles, stepProxy, storage, imports, browserProxy, settings: sync.settings, sync });
       return;
     }
     if (request.method === 'GET' && pathname === '/api/proxies') {
@@ -160,6 +163,33 @@ async function handleApi(request, response, pathname, context) {
     }
     if (request.method === 'GET' && pathname === '/api/memory') {
       sendJson(response, 200, controllerResult(await getClashMemory({ env, platform })));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/browser-proxy/status') {
+      const core = await getClashCoreStatus({ env, platform, arch: process.arch });
+      const coreEndpoint = core.running && core.mixedPort ? `http://127.0.0.1:${core.mixedPort}` : '';
+      sendJson(response, 200, { ok: true, status: getBrowserProxyStatus({ env, coreEndpoint }) });
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/browser-proxy/virtual-nic') {
+      const body = await readJson(request);
+      const core = await getClashCoreStatus({ env, platform, arch: process.arch });
+      const coreEndpoint = core.running && core.mixedPort ? `http://127.0.0.1:${core.mixedPort}` : '';
+      if (body.enabled === true && !coreEndpoint) {
+        sendJson(response, 409, { ok: false, error: 'core-not-running', reason: '请先启动内置 Mihomo 内核，再开启虚拟网卡模式' });
+        return;
+      }
+      const result = body.enabled === true
+        ? ensureBrowserProxyOverride({ env, confirm: true, proxyValue: coreEndpoint })
+        : removeBrowserProxyOverride({ env, confirm: true });
+      const status = getBrowserProxyStatus({ env, coreEndpoint });
+      sendJson(response, result.ok ? 200 : 409, {
+        ...result,
+        status,
+        message: result.ok
+          ? (body.enabled === true ? '虚拟网卡模式已开启，仅作用于 StepCode 内置浏览器' : '虚拟网卡模式已关闭')
+          : result.reason,
+      });
       return;
     }
     if (request.method === 'GET' && pathname === '/api/rules') {

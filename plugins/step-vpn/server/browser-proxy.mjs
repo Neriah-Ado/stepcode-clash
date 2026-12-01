@@ -26,7 +26,7 @@ function findSection(text) {
 }
 
 function normalized(value) {
-  return String(value ?? '').replaceAll('\\', '/').replace(/\/{2,}/gu, '/').trim().toLowerCase();
+  return String(value ?? '').replaceAll('\\', '/').replace(/\/{2,}/gu, '/').replace(/\/+$/u, '').trim().toLowerCase();
 }
 
 function isOurSection(body) {
@@ -90,7 +90,12 @@ export function buildPlaywrightEnv(proxyValue, { bypass = 'localhost,127.0.0.1,:
   };
 }
 
-export function getBrowserProxyStatus({ env = process.env } = {}) {
+function configuredProxyEndpoint(section) {
+  const match = /PLAYWRIGHT_MCP_PROXY_SERVER\s*=\s*"([^"]+)"/u.exec(String(section?.body ?? ''));
+  return String(match?.[1] ?? '').replace(/\/+$/u, '');
+}
+
+export function getBrowserProxyStatus({ env = process.env, coreEndpoint = '' } = {}) {
   const configPath = stepConfigPath(env);
   let section = null;
   let readError = '';
@@ -103,10 +108,16 @@ export function getBrowserProxyStatus({ env = process.env } = {}) {
   const parsed = parseHttpProxy(effective.value);
   const plan = buildPlaywrightEnv(effective.value);
   const ours = Boolean(section && isOurSection(section.body));
+  const configuredEndpoint = ours ? configuredProxyEndpoint(section) : '';
+  const normalizedCoreEndpoint = normalized(coreEndpoint);
   return {
     configured: ours,
     sectionPresent: Boolean(section),
     conflict: Boolean(section && !ours),
+    configuredEndpoint,
+    coreEndpoint: String(coreEndpoint ?? ''),
+    coreRunning: Boolean(normalizedCoreEndpoint),
+    virtualNicActive: Boolean(ours && normalizedCoreEndpoint && normalized(configuredEndpoint) === normalizedCoreEndpoint),
     configPath,
     readError,
     proxy: {
@@ -123,7 +134,7 @@ export function getBrowserProxyStatus({ env = process.env } = {}) {
   };
 }
 
-export function ensureBrowserProxyOverride({ env = process.env, confirm = true } = {}) {
+export function ensureBrowserProxyOverride({ env = process.env, confirm = true, proxyValue } = {}) {
   const configPath = stepConfigPath(env);
   let text;
   try {
@@ -136,7 +147,7 @@ export function ensureBrowserProxyOverride({ env = process.env, confirm = true }
   if (section && !isOurSection(section.body)) {
     return { ok: false, error: 'browser-proxy-conflict', reason: '已存在自定义 playwright__playwright MCP 配置，未覆盖', configPath };
   }
-  const effective = resolveEffectiveProxy(env);
+  const effective = proxyValue === undefined ? resolveEffectiveProxy(env) : { value: proxyValue, source: 'explicit' };
   const plan = buildPlaywrightEnv(effective.value);
   if (!plan.injected) {
     if (section) {

@@ -29,6 +29,51 @@ verify:
   - "URL 导入默认阻止私网地址，公开结果不包含订阅令牌"
   - "npm test 全部通过"
 versions:
+  - version: "1.6.0"
+    type: minor
+    theme: 修复流量统计并新增浏览器虚拟网卡模式
+    status: done
+    tasks:
+      - id: VP-160-1
+        title: 修正 Mihomo 连接统计字段并移除多余内存请求
+        done: true
+      - id: VP-160-2
+        title: 新增仅作用于内置浏览器的虚拟网卡模式开关与 API
+        done: true
+      - id: VP-160-3
+        title: 增加浏览器代理冲突、核心离线与安全边界测试
+        done: true
+      - id: VP-160-4
+        title: 验证流量图表、虚拟网卡状态与多视口显示
+        done: true
+    acceptance:
+      - "流量统计读取 uploadTotal/downloadTotal/memory，图表与指标正常更新"
+      - "虚拟网卡模式只写入 playwright__playwright MCP 代理环境变量"
+      - "不修改 Windows 系统代理，不启用系统级 TUN"
+      - "核心未运行时开启虚拟网卡返回明确错误"
+      - "自动化测试全部通过，控制台错误为 0"
+  - version: "1.5.0"
+    type: minor
+    theme: 荣耀官网风格前端动效
+    status: done
+    tasks:
+      - id: VP-150-1
+        title: 增加页面入场、卡片错峰与导航反馈动效
+        done: true
+      - id: VP-150-2
+        title: 增加流量图表绘制、数字更新与状态脉冲
+        done: true
+      - id: VP-150-3
+        title: 增加骨架屏、Toast 动效与减少动态效果支持
+        done: true
+      - id: VP-150-4
+        title: 完成桌面、移动端与 reduced-motion 验证
+        done: true
+    acceptance:
+      - "动效节奏与缓动曲线参照荣耀中国官网"
+      - "流量轮询只更新指标与图表，不重复触发整页动画"
+      - "prefers-reduced-motion 下自动关闭非必要动画"
+      - "控制台错误为 0，现有功能与安全边界保持不变"
   - version: "1.4.0"
     type: minor
     theme: Clash Verge 风格仪表盘与流量统计

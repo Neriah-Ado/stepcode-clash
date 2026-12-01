@@ -2,7 +2,7 @@
   "id": "step-vpn",
   "name": "Step VPN",
   "description": "本机 VPN 与 Step Code 代理中心：VPN 状态/配置/诊断/受控连接，代理状态/会话级配置计划/显式测速、插件内置 Mihomo 内核、启动/停止、独立 Clash 配置与 URL/文件导入，以及 Clash Verge 风格 StepCode 内置浏览器仪表盘；配置与本地 Clash 客户端隔离。",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "commands": [
     "commands/vpn.md",
     "commands/vpn-doctor.md",

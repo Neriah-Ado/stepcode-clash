@@ -102,6 +102,19 @@ test('无代理时移除旧的浏览器代理覆盖', (t) => {
   assert.doesNotMatch(readFileSync(configPath, 'utf8'), /playwright__playwright/u);
 });
 
+test('虚拟网卡模式仅写入内置浏览器代理且不触碰系统代理', (t) => {
+  const { configPath, env } = fixture(t);
+  const endpoint = 'http://127.0.0.1:54916';
+  const result = ensureBrowserProxyOverride({ env, confirm: true, proxyValue: endpoint });
+  assert.equal(result.ok, true);
+  assert.equal(result.proxyEndpoint, 'http://127.0.0.1:54916');
+  const status = getBrowserProxyStatus({ env, coreEndpoint: endpoint });
+  assert.equal(status.virtualNicActive, true);
+  assert.equal(status.configuredEndpoint, endpoint);
+  assert.equal(status.systemProxyTouched, false);
+  assert.match(readFileSync(configPath, 'utf8'), /PLAYWRIGHT_MCP_PROXY_SERVER/u);
+});
+
 test('状态报告不会触碰系统代理', (t) => {
   const { env } = fixture(t, '# StepCode configuration\nhttpProxy = "http://127.0.0.1:18081"\n');
   ensureBrowserProxyOverride({ env, confirm: true });
