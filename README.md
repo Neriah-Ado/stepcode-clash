@@ -1,8 +1,8 @@
 # stepcode-clash
 
-面向 [Step Code](https://github.com/stepfun-ai/Step-Code) 的本机 VPN 与代理插件集合。首个插件 **step-vpn v1.3.0** 把 VPN 状态、受控连接、代理诊断、会话级配置计划、显式测速、插件内置 Mihomo 内核、内核启停、独立 Clash 配置与 URL/文件导入、StepCode 内置浏览器仪表盘和内置浏览器代理注入收进一个入口。
+面向 [Step Code](https://github.com/stepfun-ai/Step-Code) 的本机 VPN 与代理插件集合。首个插件 **step-vpn v1.4.0** 把 VPN 状态、受控连接、代理诊断、会话级配置计划、显式测速、插件内置 Mihomo 内核、内核启停、独立 Clash 配置与 URL/文件导入、Clash Verge 风格 StepCode 内置浏览器仪表盘和内置浏览器代理注入收进一个入口。
 
-[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](./docs/releases/V1.3.0.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue.svg)](./docs/releases/V1.4.0.md)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0-only-blue.svg)](./LICENSE)
 [![Step Code](https://img.shields.io/badge/Step%20Code-plugin-111111.svg)](https://github.com/stepfun-ai/Step-Code)
 
@@ -46,7 +46,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-plugin.ps1
 | `/clash start` | 启动插件内置 Mihomo 内核 |
 | `/clash stop` | 停止插件内置 Mihomo 内核 |
 | `/clash import-url <URL>` | 从订阅链接导入配置到插件独立目录 |
-| `/clash ui` | 在 StepCode 内置浏览器中打开 Clash 风格网页仪表盘 |
+| `/clash ui` | 在 StepCode 内置浏览器中打开 Clash Verge 风格网页仪表盘 |
 
 ## 内置内核与独立配置
 

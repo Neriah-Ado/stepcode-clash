@@ -25,6 +25,7 @@ import {
 import { getProxyCard } from './proxy.mjs';
 import {
   getClashConnections,
+  getClashMemory,
   getClashProxies,
   getClashRules,
   getClashRuntimeStatus,
@@ -155,6 +156,10 @@ async function handleApi(request, response, pathname, context) {
     }
     if (request.method === 'GET' && pathname === '/api/connections') {
       sendJson(response, 200, controllerResult(await getClashConnections({ env, platform })));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/memory') {
+      sendJson(response, 200, controllerResult(await getClashMemory({ env, platform })));
       return;
     }
     if (request.method === 'GET' && pathname === '/api/rules') {

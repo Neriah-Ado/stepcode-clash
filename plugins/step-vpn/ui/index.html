@@ -3,26 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>Step Clash</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
+  <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-logo" viewBox="0 0 32 32"><path fill="currentColor" d="M6 13 4 5l7 4a15 15 0 0 1 10 0l7-4-2 8c2 2 3 5 3 8 0 7-5 11-13 11S3 28 3 21c0-3 1-6 3-8Zm3 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm14 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM10 22l6 3 6-3-6-2-6 2Z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path fill="currentColor" d="m12 3 9 8h-3v10h-5v-6h-2v6H6V11H3l9-8Z"/></symbol>
+    <symbol id="i-proxy" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9h-2a7 7 0 1 1-7-7V3Zm1 1v8h8a9 9 0 0 0-8-8Zm-1 10v7l6-3.5L12 14Z"/></symbol>
+    <symbol id="i-profile" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v4H4V4Zm0 6h16v10H4V10Zm3 3h4v4H7v-4Zm7 0h3v1h-3v-1Zm0 3h3v1h-3v-1Z"/></symbol>
+    <symbol id="i-connection" viewBox="0 0 24 24"><path fill="currentColor" d="M7 7h10v3H7V7Zm-4 4h3v6H3v-6Zm15 0h3v6h-3v-6ZM7 15h10v3H7v-3Zm5-12a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></symbol>
+    <symbol id="i-rule" viewBox="0 0 24 24"><path fill="currentColor" d="M4 5h7v2H4V5Zm0 4h7v2H4V9Zm0 4h7v2H4v-2Zm0 4h7v2H4v-2Zm11-8 5 5-5 5v-3h-4v-4h4V9Z"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4V4Zm3 3v2h10V7H7Zm0 4v2h10v-2H7Zm0 4v2h6v-2H7Z"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><path fill="currentColor" d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z"/></symbol>
+    <symbol id="i-setting" viewBox="0 0 24 24"><path fill="currentColor" d="m9.5 3 .6 2.2 2 .9 2.1-.7 2 3.4-1.5 1.7.2 2.2 1.6 1.6-1.8 3.5-2.2-.4-1.9 1.1-.4 2.2h-4l-.6-2.2-2-.9-2.1.7-2-3.4 1.5-1.7-.2-2.2-1.6-1.6 1.8-3.5 2.2.4L5.4 5l.4-2h3.7ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-3.9L10 8H4V2l2.3 2.3A8 8 0 0 1 12 4Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="m8 5 11 7-11 7V5Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h12v12H6V6Z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.2 8 11 4.6-1.8 8-6 8-11V5l-8-3Zm-1 13-3-3 1.4-1.4L11 12.2l4.6-4.6L17 9l-6 6Z"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v4H4V4Zm0 6h7v4H4v-4Zm9 0h7v4h-7v-4Zm-4 4h6v6h-6v-6Z"/></symbol>
+    <symbol id="i-mode" viewBox="0 0 24 24"><path fill="currentColor" d="M4 6h16v3H4V6Zm0 5h10v3H4v-3Zm0 5h16v3H4v-3Z"/></symbol>
+    <symbol id="i-traffic" viewBox="0 0 24 24"><path fill="currentColor" d="M3 19h18v2H3v-2Zm2-5 4-5 4 3 6-8 2 2-7 10-4-3-3 4-2-3Z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3 5 10h4v8h6v-8h4l-7-7Z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21 5 14h4V6h6v8h4l-7 7Z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path fill="currentColor" d="m9 15 6-6 2 2-6 6-2-2Zm-3 3-2-2 7-7 2 2-7 7Zm9-9-2-2 3-3a4 4 0 0 1 6 6l-3 3-2-2 3-3a2 2 0 0 0-3-3l-3 3Z"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h12v12H6V6Zm3 3v6h6V9H9Zm-6 0h2v6H3V9Zm16 0h2v6h-2V9ZM9 3h2v2H9V3Zm4 0h2v2h-2V3ZM9 19h2v2H9v-2Zm4 0h2v2h-2v-2Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path fill="currentColor" d="M10 3a7 7 0 1 0 4.2 12.6l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z"/></symbol>
+  </svg>
+
   <div class="app-shell">
     <aside class="sidebar">
       <a class="brand" href="#" aria-label="Step Clash 首页">
-        <span class="brand-mark">S</span>
-        <span><strong>Step Clash</strong><small>本机代理中心</small></span>
+        <svg class="brand-logo"><use href="#i-logo"></use></svg>
+        <span><strong>Step Clash</strong><small>Clash Verge 风格</small></span>
       </a>
       <nav class="nav" aria-label="主导航">
-        <button class="nav-item active" data-view="proxies"><span>◈</span>代理</button>
-        <button class="nav-item" data-view="profiles"><span>▤</span>配置</button>
-        <button class="nav-item" data-view="connections"><span>⇄</span>连接</button>
-        <button class="nav-item" data-view="rules"><span>☷</span>规则</button>
-        <button class="nav-item" data-view="logs"><span>≡</span>日志</button>
-        <button class="nav-item" data-view="settings"><span>⚙</span>设置</button>
+        <button class="nav-item active" data-view="home"><svg><use href="#i-home"></use></svg><span>首页</span></button>
+        <button class="nav-item" data-view="proxies"><svg><use href="#i-proxy"></use></svg><span>代理</span></button>
+        <button class="nav-item" data-view="profiles"><svg><use href="#i-profile"></use></svg><span>订阅</span></button>
+        <button class="nav-item" data-view="connections"><svg><use href="#i-connection"></use></svg><span>连接</span></button>
+        <button class="nav-item" data-view="rules"><svg><use href="#i-rule"></use></svg><span>规则</span></button>
+        <button class="nav-item" data-view="logs"><svg><use href="#i-log"></use></svg><span>日志</span></button>
+        <button class="nav-item" data-view="test"><svg><use href="#i-test"></use></svg><span>测试</span></button>
+        <button class="nav-item" data-view="settings"><svg><use href="#i-setting"></use></svg><span>设置</span></button>
       </nav>
       <div class="sidebar-footer">
         <div id="core-status" class="status-pill muted">正在检测核心</div>
@@ -32,18 +58,15 @@
 
     <main class="main">
       <header class="topbar">
-        <div>
-          <p class="eyebrow">STEPCODE CLASH</p>
-          <h1 id="view-title">代理</h1>
-        </div>
+        <div class="page-heading"><h1 id="view-title">首页</h1></div>
         <div class="topbar-actions">
+          <button id="refresh-button" class="icon-button" title="刷新" aria-label="刷新"><svg><use href="#i-refresh"></use></svg></button>
           <div class="mode-switch" role="group" aria-label="代理模式">
             <button data-mode="rule">规则</button>
             <button data-mode="global">全局</button>
             <button data-mode="direct">直连</button>
           </div>
           <button id="core-toggle-button" class="secondary-button">启动内核</button>
-          <button id="refresh-button" class="icon-button" title="刷新" aria-label="刷新">↻</button>
         </div>
       </header>
 

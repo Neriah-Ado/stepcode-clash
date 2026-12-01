@@ -1,6 +1,6 @@
 {
   "name": "stepcode-clash",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "StepCode local VPN and proxy plugin marketplace",
   "scripts": {

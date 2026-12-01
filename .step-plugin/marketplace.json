@@ -1,10 +1,10 @@
 {
   "name": "stepcode-clash",
-  "description": "Step Code 本机 VPN 与代理插件市场：step-vpn 提供 VPN 连接中心、代理诊断、插件内置 Mihomo 内核、独立 Clash 配置与 StepCode 内置浏览器仪表盘。",
+  "description": "Step Code 本机 VPN 与代理插件市场：step-vpn 提供 VPN 连接中心、代理诊断、插件内置 Mihomo 内核、独立 Clash 配置与 Clash Verge 风格仪表盘。",
   "plugins": [
     {
       "name": "step-vpn",
-      "description": "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/proxy 状态/配置计划/显式测速、/clash 内置 Mihomo 内核启停、URL/文件导入和 StepCode 内置浏览器仪表盘；配置与本地 Clash 客户端隔离。",
+      "description": "本机 VPN 与 Step Code 代理中心：/vpn 状态与受控连接、/proxy 状态/配置计划/显式测速、/clash 内置 Mihomo 内核启停、URL/文件导入和 Clash Verge 风格仪表盘；配置与本地 Clash 客户端隔离。",
       "source": "./plugins/step-vpn"
     }
   ]

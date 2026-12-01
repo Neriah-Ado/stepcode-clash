@@ -1,5 +1,5 @@
 const state = {
-  view: 'proxies',
+  view: 'home',
   status: null,
   core: null,
   coreLogs: [],
@@ -14,6 +14,18 @@ const state = {
   search: '',
   logs: [],
   loading: false,
+  currentGroup: '',
+  traffic: [],
+  trafficTotals: { upload: 0, download: 0 },
+  trafficSpeeds: { upload: 0, download: 0 },
+  memory: 0,
+  trafficTimer: null,
+  trafficBusy: false,
+  lastTrafficAt: 0,
+  lastTrafficTotals: null,
+  testNode: '',
+  testResult: null,
+  testing: false,
 };
 
 const content = document.querySelector('#content');
@@ -21,12 +33,19 @@ const notice = document.querySelector('#notice');
 const toast = document.querySelector('#toast');
 const title = document.querySelector('#view-title');
 const fileInput = document.querySelector('#import-file');
-const viewTitles = { proxies: '代理', profiles: '配置', connections: '连接', rules: '规则', logs: '日志', settings: '设置' };
+const viewTitles = {
+  home: '首页', proxies: '代理', profiles: '订阅', connections: '连接',
+  rules: '规则', logs: '日志', test: '测试', settings: '设置',
+};
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/gu, (character) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[character]);
+}
+
+function icon(name, className = '') {
+  return `<svg${className ? ` class="${className}"` : ''} aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 }
 
 async function api(path, options = {}) {
@@ -67,7 +86,12 @@ function formatBytes(bytes) {
   const value = Number(bytes ?? 0);
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  if (value < 1024 * 1024 * 1024) return `${(value / 1024 / 1024).toFixed(1)} MB`;
+  return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function formatSpeed(bytesPerSecond) {
+  return `${formatBytes(bytesPerSecond)}/s`;
 }
 
 function formatTime(value) {
@@ -83,6 +107,39 @@ function delayClass(delay) {
   return 'bad';
 }
 
+function flagForNode(name) {
+  const flags = {
+    '日本': '🇯🇵', '香港': '🇭🇰', '台湾': '🇹🇼', '新加坡': '🇸🇬', '美国': '🇺🇸',
+    '韩国': '🇰🇷', '英国': '🇬🇧', '德国': '🇩🇪', '法国': '🇫🇷', '加拿大': '🇨🇦',
+    '澳大利亚': '🇦🇺', '荷兰': '🇳🇱', '俄罗斯': '🇷🇺', '印度': '🇮🇳', '土耳其': '🇹🇷',
+  };
+  return Object.entries(flags).find(([label]) => String(name).includes(label))?.[1] || '🌐';
+}
+
+function proxyGroups() {
+  return Object.entries(state.proxies).filter(([, proxy]) => Array.isArray(proxy?.all));
+}
+
+function pickDefaultGroup() {
+  const groups = proxyGroups();
+  if (!groups.length) return '';
+  return groups.find(([name]) => name.toLowerCase() === 'global')?.[0]
+    || groups.find(([, proxy]) => proxy.type === 'Selector')?.[0]
+    || groups[0][0];
+}
+
+function selectedProfile() {
+  return state.profiles?.profiles?.find((profile) => profile.selected)
+    || state.profiles?.profiles?.[0]
+    || null;
+}
+
+function activeMode() {
+  return state.status?.clash?.mode
+    || state.settings?.operations?.find((operation) => operation.type === 'mode')?.value
+    || 'rule';
+}
+
 function renderLoading() {
   content.innerHTML = '<div class="card loading">正在读取本机 Clash 状态…</div>';
 }
@@ -91,22 +148,118 @@ function renderSummary() {
   const clash = state.status?.clash;
   if (!clash) return '';
   const profileCount = state.status?.profiles?.profiles?.length ?? 0;
-  const groupCount = Object.values(state.proxies).filter((proxy) => Array.isArray(proxy?.all)).length;
+  const groupCount = proxyGroups().length;
   return `<section class="summary-grid">
     <div class="summary-card"><span>核心状态</span><strong>${state.core?.running ? '运行中' : '已停止'}</strong></div>
-    <div class="summary-card"><span>当前模式</span><strong>${escapeHtml(clash.mode || state.settings?.operations?.find((operation) => operation.type === 'mode')?.value || '未知')}</strong></div>
+    <div class="summary-card"><span>当前模式</span><strong>${escapeHtml(activeMode())}</strong></div>
     <div class="summary-card"><span>代理组 / 配置</span><strong>${groupCount} / ${profileCount}</strong></div>
     <div class="summary-card"><span>混合端口</span><strong>${escapeHtml(clash.mixedPort ?? '—')}</strong></div>
   </section>`;
 }
 
+function trafficChart() {
+  const samples = state.traffic.length > 1 ? state.traffic : [{ up: 0, down: 0 }, { up: 0, down: 0 }];
+  const max = Math.max(1, ...samples.flatMap((sample) => [sample.up, sample.down]));
+  const point = (value, index) => `${(index / (samples.length - 1)) * 600},${116 - (value / max) * 104}`;
+  const upPoints = samples.map((sample, index) => point(sample.up, index)).join(' ');
+  const downPoints = samples.map((sample, index) => point(sample.down, index)).join(' ');
+  const area = `0,116 ${upPoints} 600,116`;
+  return `<svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="流量趋势图">
+    <defs><linearGradient id="trafficGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#f2b84b"/><stop offset="100%" stop-color="#f2b84b" stop-opacity="0"/></linearGradient></defs>
+    <line class="chart-grid" x1="0" y1="12" x2="600" y2="12"/>
+    <line class="chart-grid" x1="0" y1="64" x2="600" y2="64"/>
+    <polygon class="chart-area" points="${area}"/>
+    <polyline class="chart-upload" points="${upPoints}"/>
+    <polyline class="chart-download" points="${downPoints}"/>
+  </svg>`;
+}
+
+function renderHome() {
+  const profile = selectedProfile();
+  const groups = proxyGroups();
+  if (!state.currentGroup || !groups.some(([name]) => name === state.currentGroup)) state.currentGroup = pickDefaultGroup();
+  const group = state.proxies[state.currentGroup];
+  const currentNode = group?.now || '';
+  const node = state.proxies[currentNode] || {};
+  const mode = activeMode();
+  const modeDescriptions = {
+    rule: '按照规则分流，推荐日常使用。',
+    global: '所有流量均通过代理服务器。',
+    direct: '所有流量直接连接，不经过代理。',
+  };
+  const proxyConfigured = state.status?.stepProxy?.effective?.configured === true;
+  return `<section class="dashboard-grid">
+    <article class="card">
+      <div class="card-header"><div class="section-title">${icon('profile')}<h2>当前配置</h2></div><button class="secondary-button" data-action="go-profiles">管理订阅</button></div>
+      <div class="profile-overview">
+        <div class="profile-name-row">
+          <div class="profile-name"><span class="profile-icon">${icon('profile')}</span><div><strong>${escapeHtml(profile?.name || '尚未导入配置')}</strong><small>${escapeHtml(profile?.sourceHost ? `来源：${profile.sourceHost}` : '插件独立配置目录')}</small></div></div>
+          <span class="badge ${profile ? 'green' : 'yellow'}">${profile ? '已启用' : '未配置'}</span>
+        </div>
+        <div class="profile-facts">
+          <div class="profile-fact">${icon('link')}<span>${escapeHtml(profile?.sourceHost || '本地文件')}</span></div>
+          <div class="profile-fact">${icon('refresh')}<span>更新：${escapeHtml(formatTime(profile?.importedAt))}</span></div>
+          <div class="profile-fact">${icon('proxy')}<span>${profile?.summary?.proxies ?? 0} 个节点</span></div>
+          <div class="profile-fact">${icon('rule')}<span>${profile?.summary?.proxyGroups ?? 0} 个策略组</span></div>
+        </div>
+        <div class="progress-row"><progress class="progress" value="${profile ? 100 : 0}" max="100"></progress><small>${profile ? '100%' : '0%'}</small></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-header"><div class="section-title">${icon('shield')}<h2>当前节点</h2></div><span class="badge ${state.core?.running ? 'green' : ''}">${state.core?.running ? '运行中' : '已停止'}</span></div>
+      <div class="node-overview">
+        <div class="current-node"><span class="flag">${flagForNode(currentNode)}</span><div><strong>${escapeHtml(currentNode || '未选择节点')}</strong><small>${escapeHtml(node.type || '—')}</small></div></div>
+        <div class="node-selectors">
+          <label class="field-label">代理组<select class="select" data-current-group-select>${groups.length ? groups.map(([name]) => `<option value="${escapeHtml(name)}"${name === state.currentGroup ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('') : '<option>暂无代理组</option>'}</select></label>
+          <label class="field-label">节点<select class="select" data-current-node-select>${(group?.all || []).map((name) => `<option value="${escapeHtml(name)}"${name === currentNode ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('') || '<option>暂无节点</option>'}</select></label>
+        </div>
+      </div>
+    </article>
+
+    <article class="card network-card">
+      <div class="card-header"><div class="section-title">${icon('network')}<h2>网络设置</h2></div></div>
+      <div class="card-body">
+        <div class="segmented"><button class="active" type="button">${icon('network')}系统代理</button><button type="button" disabled title="插件暂不管理系统代理或 TUN">${icon('shield')}虚拟网卡模式</button></div>
+        <div class="info-strip">插件不修改 Windows 系统代理，仅通过回环控制器操作内置 Mihomo 内核。</div>
+        <div class="toggle-row"><span>Step Code 代理已配置</span><label class="toggle"><input type="checkbox"${proxyConfigured ? ' checked' : ''} disabled><i></i></label></div>
+      </div>
+    </article>
+
+    <article class="card mode-card">
+      <div class="card-header"><div class="section-title">${icon('mode')}<h2>代理模式</h2></div></div>
+      <div class="card-body">
+        <div class="segmented mode-switch" role="group" aria-label="代理模式">
+          <button data-mode="rule" class="${mode === 'rule' ? 'active' : ''}">${icon('rule')}规则</button>
+          <button data-mode="global" class="${mode === 'global' ? 'active' : ''}">${icon('proxy')}全局</button>
+          <button data-mode="direct" class="${mode === 'direct' ? 'active' : ''}">${icon('connection')}直连</button>
+        </div>
+        <div class="info-strip">${modeDescriptions[mode] || modeDescriptions.rule}</div>
+      </div>
+    </article>
+
+    <article class="card traffic-card wide">
+      <div class="card-header"><div class="section-title">${icon('traffic')}<h2>流量统计</h2></div><span class="time-range">10 分钟</span></div>
+      <div class="traffic-chart">${trafficChart()}</div>
+      <div class="traffic-metrics">
+        <div class="traffic-metric"><span class="metric-icon upload">${icon('upload')}</span><div><small>上传速度</small><strong>${formatSpeed(state.trafficSpeeds.upload)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon download">${icon('download')}</span><div><small>下载速度</small><strong>${formatSpeed(state.trafficSpeeds.download)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon total-upload">${icon('upload')}</span><div><small>上传量</small><strong>${formatBytes(state.trafficTotals.upload)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon total-download">${icon('download')}</span><div><small>下载量</small><strong>${formatBytes(state.trafficTotals.download)}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon connection">${icon('link')}</span><div><small>活跃连接</small><strong>${state.connections.length}</strong></div></div>
+        <div class="traffic-metric"><span class="metric-icon memory">${icon('cpu')}</span><div><small>内核占用</small><strong>${formatBytes(state.memory)}</strong></div></div>
+      </div>
+    </article>
+  </section>`;
+}
+
 function renderProxies() {
-  const groups = Object.entries(state.proxies).filter(([, proxy]) => Array.isArray(proxy?.all));
+  const groups = proxyGroups();
   const query = state.search.trim().toLowerCase();
   const visible = groups.filter(([name, proxy]) => !query || name.toLowerCase().includes(query)
     || proxy.all.some((node) => String(node).toLowerCase().includes(query)));
   if (!visible.length) {
-    return `${renderSummary()}<div class="card empty-state"><div><strong>${groups.length ? '没有匹配的代理组' : '内置内核尚未启动'}</strong><p>${groups.length ? '试试其他关键词。' : '请先在“配置”中导入并启用配置，然后点击右上角“启动内核”。'}</p>${state.core?.running ? '' : '<button class="primary-button" data-action="core-start">启动内置内核</button>'}</div></div>`;
+    return `${renderSummary()}<div class="card empty-state"><div><strong>${groups.length ? '没有匹配的代理组' : '内置内核尚未启动'}</strong><p>${groups.length ? '试试其他关键词。' : '请先在“订阅”中导入并启用配置，然后点击右上角“启动内核”。'}</p>${state.core?.running ? '' : '<button class="primary-button" data-action="core-start">启动内置内核</button>'}</div></div>`;
   }
   return `${renderSummary()}<div class="toolbar"><p>共 ${visible.length} 个代理组，点击节点即可切换。</p><input id="proxy-search" class="search" type="search" placeholder="搜索代理组或节点" value="${escapeHtml(state.search)}"></div>
     <section class="proxy-groups">${visible.map(([name, proxy]) => {
@@ -117,7 +270,7 @@ function renderProxies() {
           const item = state.proxies[node] || {};
           const delay = item.history?.at(-1)?.delay;
           return `<span class="node ${proxy.now === node ? 'active' : ''}" data-group="${escapeHtml(name)}" data-node="${escapeHtml(node)}" role="button" tabindex="0">
-            <span class="node-name">${escapeHtml(node)}</span>
+            <span class="node-name">${flagForNode(node)} ${escapeHtml(node)}</span>
             <span class="node-delay ${delayClass(delay)}">${Number.isFinite(delay) ? `${delay} ms` : ''}</span>
             <button class="node-test" data-test-node="${escapeHtml(node)}" title="测试延迟">↗</button>
           </span>`;
@@ -129,19 +282,20 @@ function renderProxies() {
 function renderProfiles() {
   const profiles = state.profiles?.profiles ?? [];
   return `<section class="card">
-    <div class="card-header"><div><h2>插件独立配置</h2><p class="meta">仅保存在插件数据目录，不与本地 Clash 客户端共享，也不会上传云端。</p></div><button class="primary-button" data-action="import">导入文件</button></div>
+    <div class="card-header"><div><h2>订阅配置</h2><p class="meta">仅保存在插件数据目录，不与本地 Clash 客户端共享，也不会上传云端。</p></div><button class="primary-button" data-action="import">导入文件</button></div>
     <div class="card-body">
-      <div class="toolbar"><input id="subscription-url" class="search" type="url" placeholder="https://example.com/subscription.yaml"><button class="secondary-button" data-action="import-url">导入链接</button></div>
+      <div class="import-bar"><input id="subscription-url" class="search" type="url" placeholder="https://example.com/subscription.yaml"><button class="secondary-button" data-action="import-url">导入链接</button></div>
       <div class="profile-grid">${profiles.length ? profiles.map((profile) => `<article class="profile-card ${profile.selected ? 'selected' : ''}">
         <span class="badge ${profile.selected ? 'green' : ''}">${profile.selected ? '当前配置' : escapeHtml(profile.source === 'url' ? '订阅配置' : '本地配置')}</span>
         <h3>${escapeHtml(profile.name || '未命名配置')}</h3>
         <p>${formatBytes(profile.bytes)} · ${escapeHtml(formatTime(profile.importedAt))}</p>
         <p>${profile.sourceHost ? `来源：${escapeHtml(profile.sourceHost)}` : '来源：本地文件'}</p>
+        <p>${profile.summary?.proxies ?? 0} 个节点 · ${profile.summary?.proxyGroups ?? 0} 个策略组</p>
         <div class="profile-actions">
           ${profile.selected ? '' : `<button class="primary-button" data-action="select-profile" data-id="${escapeHtml(profile.id)}">启用配置</button>`}
           <button class="danger-button" data-action="delete-profile" data-id="${escapeHtml(profile.id)}">删除</button>
         </div>
-      </article>`).join('') : '<div class="empty-state"><div><strong>还没有插件配置</strong><p>通过文件或订阅链接导入 Clash YAML/JSON 配置。</p><button class="primary-button" data-action="import">导入文件</button></div></div>'}</div>
+      </article>`).join('') : '<div class="empty-state"><div><strong>还没有订阅配置</strong><p>通过文件或订阅链接导入 Clash YAML/JSON 配置。</p><button class="primary-button" data-action="import">导入文件</button></div></div>'}</div>
     </div>
   </section>`;
 }
@@ -182,6 +336,19 @@ function renderLogs() {
   </section>`;
 }
 
+function renderTest() {
+  const nodes = Object.entries(state.proxies).filter(([, proxy]) => !Array.isArray(proxy?.all)).map(([name]) => name);
+  if (!state.testNode && nodes.length) state.testNode = nodes[0];
+  return `<section class="test-grid">
+    <article class="card"><div class="card-header"><div class="section-title">${icon('test')}<h2>节点延迟测试</h2></div></div><div class="card-body test-form">
+      <label class="field-label">选择节点<select class="select" data-test-node-select>${nodes.map((name) => `<option value="${escapeHtml(name)}"${name === state.testNode ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('') || '<option>暂无节点</option>'}</select></label>
+      <button class="primary-button" data-action="run-test"${nodes.length ? '' : ' disabled'}>开始测试</button>
+      <div class="info-strip">测试通过内置 Mihomo 控制器发起一次 HTTPS 延迟探测，不输出节点凭据。</div>
+    </div></article>
+    <article class="card"><div class="card-header"><div><h2>测试结果</h2><p class="meta">最近一次节点延迟结果。</p></div></div><div class="card-body test-result">${state.testResult ? `<div><strong>${state.testResult.delay} ms</strong><p>${escapeHtml(state.testResult.node)}</p></div>` : '<div><strong>—</strong><p>选择节点后开始测试。</p></div>'}</div></article>
+  </section>`;
+}
+
 function renderSettings() {
   const clash = state.status?.clash;
   const core = state.core;
@@ -216,8 +383,7 @@ function renderSettings() {
 function render() {
   title.textContent = viewTitles[state.view];
   document.querySelectorAll('.nav-item').forEach((button) => button.classList.toggle('active', button.dataset.view === state.view));
-  const activeMode = state.status?.clash?.mode || state.settings?.operations?.find((operation) => operation.type === 'mode')?.value;
-  document.querySelectorAll('[data-mode]').forEach((button) => button.classList.toggle('active', button.dataset.mode === activeMode));
+  document.querySelectorAll('[data-mode]').forEach((button) => button.classList.toggle('active', button.dataset.mode === activeMode()));
   const coreToggle = document.querySelector('#core-toggle-button');
   coreToggle.textContent = state.core?.running ? '停止内核' : '启动内核';
   coreToggle.className = state.core?.running ? 'danger-button' : 'secondary-button';
@@ -225,11 +391,13 @@ function render() {
     renderLoading();
     return;
   }
+  if (state.view === 'home') content.innerHTML = renderHome();
   if (state.view === 'proxies') content.innerHTML = renderProxies();
   if (state.view === 'profiles') content.innerHTML = renderProfiles();
   if (state.view === 'connections') content.innerHTML = renderConnections();
   if (state.view === 'rules') content.innerHTML = renderRules();
   if (state.view === 'logs') content.innerHTML = renderLogs();
+  if (state.view === 'test') content.innerHTML = renderTest();
   if (state.view === 'settings') content.innerHTML = renderSettings();
 }
 
@@ -248,8 +416,7 @@ async function loadStatus() {
   if (!state.core?.running) {
     setNotice('内置 Mihomo 内核尚未启动。请先导入并启用配置，然后点击“启动内核”。');
   } else if (!clash.reachable) {
-    const detail = clash.controller.reason || '内核已启动，但控制器暂不可用。';
-    setNotice(`核心控制器未连接：${detail}`);
+    setNotice(`核心控制器未连接：${clash.controller.reason || '内核已启动，但控制器暂不可用。'}`);
   } else {
     setNotice('', true);
   }
@@ -258,6 +425,7 @@ async function loadStatus() {
 async function loadProxies() {
   const result = await api('/api/proxies');
   state.proxies = result.data?.proxies ?? {};
+  if (!state.currentGroup || !state.proxies[state.currentGroup]) state.currentGroup = pickDefaultGroup();
 }
 
 async function loadConnections() {
@@ -275,15 +443,74 @@ async function loadCoreLogs() {
   state.coreLogs = result.logs ?? [];
 }
 
+async function loadTraffic() {
+  if (!state.core?.running) {
+    state.connections = [];
+    state.trafficTotals = { upload: 0, download: 0 };
+    state.trafficSpeeds = { upload: 0, download: 0 };
+    state.memory = 0;
+    return;
+  }
+  if (state.trafficBusy) return;
+  state.trafficBusy = true;
+  try {
+    const [connections, memory] = await Promise.all([
+      api('/api/connections'),
+      api('/api/memory').catch(() => ({ data: { memory: 0 } })),
+    ]);
+    state.connections = connections.data?.connections ?? [];
+    state.trafficTotals = {
+      upload: Number(connections.data?.upload ?? 0),
+      download: Number(connections.data?.download ?? 0),
+    };
+    state.memory = Number(memory.data?.memory ?? 0);
+    const now = Date.now();
+    if (state.lastTrafficTotals && state.lastTrafficAt) {
+      const elapsed = Math.max(1, (now - state.lastTrafficAt) / 1000);
+      state.trafficSpeeds = {
+        upload: Math.max(0, (state.trafficTotals.upload - state.lastTrafficTotals.upload) / elapsed),
+        download: Math.max(0, (state.trafficTotals.download - state.lastTrafficTotals.download) / elapsed),
+      };
+    }
+    state.lastTrafficTotals = { ...state.trafficTotals };
+    state.lastTrafficAt = now;
+    state.traffic.push({ up: state.trafficSpeeds.upload, down: state.trafficSpeeds.download });
+    state.traffic = state.traffic.slice(-120);
+  } finally {
+    state.trafficBusy = false;
+  }
+}
+
+function stopTrafficPolling() {
+  if (state.trafficTimer) clearInterval(state.trafficTimer);
+  state.trafficTimer = null;
+}
+
+function startTrafficPolling() {
+  stopTrafficPolling();
+  if (state.view !== 'home' || !state.core?.running) return;
+  state.trafficTimer = setInterval(async () => {
+    try {
+      await loadTraffic();
+      if (state.view === 'home') render();
+    } catch { /* keep the last successful snapshot */ }
+  }, 2000);
+}
+
 async function loadView() {
+  stopTrafficPolling();
   state.loading = true;
   state.search = '';
   render();
   try {
     await loadStatus();
-    if (state.core?.running && state.view === 'proxies') await loadProxies();
-    if (state.core?.running && state.view === 'connections') await loadConnections();
-    if (state.core?.running && state.view === 'rules') await loadRules();
+    if (state.view === 'home') {
+      if (state.core?.running) await loadProxies();
+      await loadTraffic();
+    }
+    if ((state.view === 'proxies' || state.view === 'test') && state.core?.running) await loadProxies();
+    if (state.view === 'connections' && state.core?.running) await loadConnections();
+    if (state.view === 'rules' && state.core?.running) await loadRules();
     if (state.view === 'logs') await loadCoreLogs();
     log(`已加载${viewTitles[state.view]}视图`);
   } catch (error) {
@@ -292,6 +519,7 @@ async function loadView() {
   } finally {
     state.loading = false;
     render();
+    if (state.view === 'home') startTrafficPolling();
   }
 }
 
@@ -311,10 +539,13 @@ async function selectNode(group, node) {
 }
 
 async function testDelay(node) {
+  if (!node) return;
+  state.testing = true;
   try {
     notify(`正在测试 ${node}…`);
     const result = await api('/api/delay', { method: 'POST', body: JSON.stringify({ name: node }) });
     const delay = result.data?.delay;
+    if (state.view === 'test') state.testResult = { node, delay: Number.isFinite(delay) ? delay : '—' };
     notify(`${node}：${Number.isFinite(delay) ? `${delay} ms` : '测试完成'}`);
     log(`${node} 延迟测试：${Number.isFinite(delay) ? `${delay} ms` : '完成'}`);
     await loadProxies();
@@ -322,6 +553,8 @@ async function testDelay(node) {
   } catch (error) {
     notify(error.message, true);
     log(error.message, 'error');
+  } finally {
+    state.testing = false;
   }
 }
 
@@ -364,8 +597,10 @@ async function toggleCore() {
     notify(result.message || (running ? '内核已停止' : '内核已启动'));
     log(result.message || (running ? '停止内置内核' : '启动内置内核'));
     await loadStatus();
-    if (state.core?.running && state.view === 'proxies') await loadProxies();
+    if (state.core?.running && (state.view === 'proxies' || state.view === 'home' || state.view === 'test')) await loadProxies();
+    if (state.core?.running && state.view === 'home') await loadTraffic();
     render();
+    if (state.view === 'home') startTrafficPolling();
   } catch (error) {
     notify(error.message, true);
     log(error.message, 'error');
@@ -446,13 +681,18 @@ function bindEvents() {
     state.view = button.dataset.view;
     loadView();
   });
-  document.querySelector('.mode-switch').addEventListener('click', (event) => {
+  document.querySelector('.topbar-actions .mode-switch').addEventListener('click', (event) => {
     const button = event.target.closest('[data-mode]');
     if (button) changeMode(button.dataset.mode);
   });
   document.querySelector('#refresh-button').addEventListener('click', loadView);
   document.querySelector('#core-toggle-button').addEventListener('click', toggleCore);
   content.addEventListener('click', (event) => {
+    const modeButton = event.target.closest('[data-mode]');
+    if (modeButton) {
+      changeMode(modeButton.dataset.mode);
+      return;
+    }
     const testButton = event.target.closest('[data-test-node]');
     if (testButton) {
       event.stopPropagation();
@@ -472,8 +712,24 @@ function bindEvents() {
     if (action === 'delete-profile') deleteProfile(actionTarget.dataset.id);
     if (action === 'core-start' || action === 'core-stop') toggleCore();
     if (action === 'sync') syncSettings();
+    if (action === 'go-profiles') { state.view = 'profiles'; loadView(); }
+    if (action === 'run-test') testDelay(state.testNode);
     if (action === 'refresh-connections') loadConnections().then(render).catch((error) => notify(error.message, true));
     if (action === 'refresh-logs') loadCoreLogs().then(render).catch((error) => notify(error.message, true));
+  });
+  content.addEventListener('change', (event) => {
+    if (event.target.matches('[data-current-group-select]')) {
+      state.currentGroup = event.target.value;
+      loadProxies().then(render).catch((error) => notify(error.message, true));
+    }
+    if (event.target.matches('[data-current-node-select]')) {
+      selectNode(state.currentGroup, event.target.value);
+    }
+    if (event.target.matches('[data-test-node-select]')) {
+      state.testNode = event.target.value;
+      state.testResult = null;
+      render();
+    }
   });
   content.addEventListener('keydown', (event) => {
     if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-node]')) {
@@ -485,8 +741,7 @@ function bindEvents() {
     if (event.target.id === 'proxy-search' || event.target.id === 'rule-search') {
       const { id, value, selectionStart } = event.target;
       state.search = value;
-      if (state.view === 'proxies') renderProxiesIntoContent();
-      if (state.view === 'rules') renderRulesIntoContent();
+      content.innerHTML = state.view === 'proxies' ? renderProxies() : renderRules();
       const next = document.getElementById(id);
       next?.focus();
       next?.setSelectionRange(selectionStart, selectionStart);
@@ -494,9 +749,6 @@ function bindEvents() {
   });
   fileInput.addEventListener('change', () => importProfile(fileInput.files?.[0]));
 }
-
-function renderProxiesIntoContent() { content.innerHTML = renderProxies(); }
-function renderRulesIntoContent() { content.innerHTML = renderRules(); }
 
 bindEvents();
 loadView();

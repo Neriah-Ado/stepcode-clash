@@ -29,6 +29,28 @@ verify:
   - "URL 导入默认阻止私网地址，公开结果不包含订阅令牌"
   - "npm test 全部通过"
 versions:
+  - version: "1.4.0"
+    type: minor
+    theme: Clash Verge 风格仪表盘与流量统计
+    status: done
+    tasks:
+      - id: VP-140-1
+        title: 重构首页、侧边栏、卡片、配色与响应式布局
+        done: true
+      - id: VP-140-2
+        title: 增加实时流量趋势、上传下载与内存指标
+        done: true
+      - id: VP-140-3
+        title: 统一代理、订阅、连接、规则、日志、测试与设置视图
+        done: true
+      - id: VP-140-4
+        title: 完成桌面与移动视口视觉验证并更新文档
+        done: true
+    acceptance:
+      - "首页布局、侧边栏、配色和卡片风格对齐 Clash Verge 2.5.10"
+      - "流量统计展示实时上传下载速度、总量、活跃连接和内核内存"
+      - "390px 视口无横向溢出，主要操作保持可点击"
+      - "控制台错误为 0，现有 API 与安全边界保持不变"
   - version: "1.3.0"
     type: minor
     theme: 内置 Mihomo 内核、独立配置与 URL 导入

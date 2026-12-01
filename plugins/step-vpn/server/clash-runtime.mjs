@@ -175,6 +175,10 @@ export function getClashConnections(options = {}) {
   return controllerRequest('/connections', options);
 }
 
+export function getClashMemory(options = {}) {
+  return controllerRequest('/memory', options);
+}
+
 export function getClashRules(options = {}) {
   return controllerRequest('/rules', options);
 }

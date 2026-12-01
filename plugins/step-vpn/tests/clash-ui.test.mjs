@@ -68,6 +68,18 @@ test('本地仪表盘仅允许回环 Host 与有效会话 Cookie API', async (t)
   assert.equal(payload.profiles.profiles.length, 0);
 });
 
+test('仪表盘静态资源使用 Clash Verge 风格首页且无内联样式', async (t) => {
+  const { env } = fixture(t);
+  const instance = await startClashUiServer({ env, platform: 'win32' });
+  const page = await (await fetch(instance.url)).text();
+  const app = await (await fetch(`${instance.url}app.js`)).text();
+  assert.match(page, /data-view="home"/u);
+  assert.match(page, /data-view="test"/u);
+  assert.match(app, /function renderHome/u);
+  assert.match(app, /function trafficChart/u);
+  assert.doesNotMatch(app, /style=/u);
+});
+
 test('仪表盘文件导入保存到插件独立配置目录', async (t) => {
   const { configDir, dataDir, env } = fixture(t);
   const localBefore = readFileSync(join(configDir, 'profiles.yaml'), 'utf8');
