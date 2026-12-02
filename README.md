@@ -1,8 +1,8 @@
 # stepcode-clash
 
-面向 [Step Code](https://github.com/stepfun-ai/Step-Code) 的本机 VPN 与代理插件集合。首个插件 **step-vpn v1.6.0** 把 VPN 状态、受控连接、代理诊断、会话级配置计划、显式测速、插件内置 Mihomo 内核、内核启停、独立 Clash 配置与 URL/文件导入、Clash Verge 风格 StepCode 内置浏览器仪表盘和仅作用于内置浏览器的虚拟网卡模式收进一个入口，并加入荣耀官网风格的前端动效。
+面向 [Step Code](https://github.com/stepfun-ai/Step-Code) 的本机 VPN 与代理插件集合。首个插件 **step-vpn v1.7.0** 把 VPN 状态、受控连接、代理诊断、会话级配置计划、显式测速、插件内置 Mihomo 内核、内核启停、独立 Clash 配置与 URL/文件导入、Clash Verge 风格 StepCode 内置浏览器仪表盘和仅作用于内置浏览器的虚拟网卡模式收进一个入口，加入荣耀官网风格的前端动效，并像本地 Clash 客户端一样解析订阅真实流量（已用/剩余分列显示）、在首页展示最近一周用量。
 
-[![Version](https://img.shields.io/badge/version-1.6.0-blue.svg)](./docs/releases/V1.6.0.md)
+[![Version](https://img.shields.io/badge/version-1.7.0-blue.svg)](./docs/releases/V1.7.0.md)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0-only-blue.svg)](./LICENSE)
 [![Step Code](https://img.shields.io/badge/Step%20Code-plugin-111111.svg)](https://github.com/stepfun-ai/Step-Code)
 

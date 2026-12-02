@@ -12,9 +12,11 @@ import {
   deleteClashProfile,
   importClashProfileFromUrl,
   listClashProfiles,
+  refreshClashProfileTraffic,
   saveClashProfile,
   selectClashProfile,
 } from './clash-profiles.mjs';
+import { getWeekUsage, recordUsageTotals } from './clash-usage.mjs';
 import {
   getClashSettings,
   getClashStorageStatus,
@@ -158,7 +160,15 @@ async function handleApi(request, response, pathname, context) {
       return;
     }
     if (request.method === 'GET' && pathname === '/api/connections') {
-      sendJson(response, 200, controllerResult(await getClashConnections({ env, platform })));
+      const result = await getClashConnections({ env, platform });
+      if (result.ok && result.data) {
+        try { recordUsageTotals(result.data, { env }); } catch { /* 用量统计失败不影响连接数据 */ }
+      }
+      sendJson(response, 200, controllerResult(result));
+      return;
+    }
+    if (request.method === 'GET' && pathname === '/api/usage') {
+      sendJson(response, 200, getWeekUsage({ env }));
       return;
     }
     if (request.method === 'GET' && pathname === '/api/memory') {
@@ -203,6 +213,15 @@ async function handleApi(request, response, pathname, context) {
     if (request.method === 'POST' && pathname === '/api/profiles/select') {
       const body = await readJson(request);
       sendJson(response, 200, selectClashProfile(body.id, { env }));
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/api/profiles/refresh-traffic') {
+      const body = await readJson(request);
+      try {
+        sendJson(response, 200, await refreshClashProfileTraffic(body.id, { env }));
+      } catch (error) {
+        sendJson(response, 400, { ok: false, error: 'refresh-traffic-failed', reason: String(error?.message ?? error) });
+      }
       return;
     }
     if (request.method === 'DELETE' && pathname.startsWith('/api/profiles/')) {

@@ -29,6 +29,30 @@ verify:
   - "URL 导入默认阻止私网地址，公开结果不包含订阅令牌"
   - "npm test 全部通过"
 versions:
+  - version: "1.7.0"
+    type: minor
+    theme: 订阅真实流量与最近一周用量
+    status: done
+    tasks:
+      - id: VP-170-1
+        title: 解析 subscription-userinfo 并分列已用/剩余流量
+        done: true
+      - id: VP-170-2
+        title: 新增订阅流量刷新与允许内网订阅开关
+        done: true
+      - id: VP-170-3
+        title: 实现按天用量持久化与首页最近一周用量图表
+        done: true
+      - id: VP-170-4
+        title: 仪表盘视觉升级与延迟/内存统计修复
+        done: true
+    acceptance:
+      - "订阅卡分列显示已用（含上传/下载明细）与剩余流量、总量、到期与进度"
+      - "更新流量按钮重新读取订阅头并刷新展示"
+      - "首页周用量图按天堆叠上传/下载，今天高亮并随采样刷新"
+      - "内核重启后用量基线自动重建，只记录正增量"
+      - "URL 导入默认阻止私网地址，勾选允许内网订阅后方可导入"
+      - "自动化测试通过，桌面与移动视口无溢出、控制台错误 0"
   - version: "1.6.0"
     type: minor
     theme: 修复流量统计并新增浏览器虚拟网卡模式

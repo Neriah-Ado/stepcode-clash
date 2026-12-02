@@ -20,6 +20,21 @@ function emptyMetadata() {
   return { version: 1, current: '', profiles: [] };
 }
 
+export function parseSubscriptionUserinfo(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const info = {};
+  for (const part of raw.split(';')) {
+    const match = /^\s*(upload|download|total|expire)\s*=\s*(\d+(?:\.\d+)?)\s*$/iu.exec(part);
+    if (match) info[match[1].toLowerCase()] = Number(match[2]);
+  }
+  if (!Object.keys(info).length) return null;
+  const upload = Math.max(0, Math.round(info.upload ?? 0));
+  const download = Math.max(0, Math.round(info.download ?? 0));
+  const total = info.total === undefined ? 0 : Math.max(0, Math.round(info.total));
+  const expire = info.expire ? Math.round(info.expire) : 0;
+  return { upload, download, total, expire, used: upload + download, remaining: total > 0 ? Math.max(0, total - upload - download) : null };
+}
+
 function readMetadata(env) {
   const paths = getClashPaths({ env });
   try {
@@ -56,13 +71,15 @@ function publicProfile(profile) {
     source: profile.source,
     sourceHost,
     summary: profile.summary,
+    userinfo: profile.userinfo ?? null,
+    userinfoUpdatedAt: profile.userinfoUpdatedAt ?? '',
     selected: profile.selected === true,
     localOnly: true,
     cloudUpload: false,
   };
 }
 
-export function saveClashProfile({ name = '', content, source = 'file', sourceUrl = '', env = process.env } = {}) {
+export function saveClashProfile({ name = '', content, source = 'file', sourceUrl = '', userinfo = null, allowPrivate = false, env = process.env } = {}) {
   if (typeof content !== 'string' || !content.trim()) throw new Error('配置文件为空');
   const bytes = Buffer.byteLength(content);
   if (bytes > MAX_PROFILE_BYTES) throw new Error('配置文件不能超过 16 MiB');
@@ -84,6 +101,9 @@ export function saveClashProfile({ name = '', content, source = 'file', sourceUr
     source,
     sourceUrl: sourceUrl ? String(sourceUrl) : '',
     summary,
+    userinfo: userinfo ?? null,
+    userinfoUpdatedAt: userinfo ? new Date().toISOString() : '',
+    allowPrivate: allowPrivate === true,
   };
   try {
     metadata.profiles.unshift(profile);
@@ -195,6 +215,7 @@ function fetchProfileUrl(rawUrl, { allowPrivate = false, timeoutMs = 15000, redi
         }
         const chunks = [];
         let size = 0;
+        const userinfo = parseSubscriptionUserinfo(response.headers['subscription-userinfo']);
         response.on('data', (chunk) => {
           size += chunk.length;
           if (size > MAX_PROFILE_BYTES) {
@@ -210,7 +231,7 @@ function fetchProfileUrl(rawUrl, { allowPrivate = false, timeoutMs = 15000, redi
           const buffer = Buffer.concat(chunks);
           try {
             const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-            finish(null, { content, finalUrl: url.href });
+            finish(null, { content, finalUrl: url.href, userinfo });
           } catch {
             finish(new Error('订阅配置必须是 UTF-8 文本'));
           }
@@ -233,9 +254,28 @@ export async function importClashProfileFromUrl({ url, name = '', allowPrivate =
     content: downloaded.content,
     source: 'url',
     sourceUrl: downloaded.finalUrl,
+    userinfo: downloaded.userinfo,
+    allowPrivate,
     env,
   });
   return { ...saved, sourceHost: (() => { try { return new URL(downloaded.finalUrl).host; } catch { return ''; } })() };
+}
+
+export async function refreshClashProfileTraffic(id, { env = process.env } = {}) {
+  const { paths, metadata } = readMetadata(env);
+  const profile = metadata.profiles.find((item) => item.id === id);
+  if (!profile) throw new Error('配置不存在');
+  if (profile.source !== 'url' || !profile.sourceUrl) throw new Error('只有订阅链接导入的配置支持刷新流量');
+  const downloaded = await fetchProfileUrl(profile.sourceUrl, { allowPrivate: profile.allowPrivate === true });
+  profile.userinfo = downloaded.userinfo;
+  profile.userinfoUpdatedAt = new Date().toISOString();
+  writeMetadata(paths, metadata);
+  return {
+    ok: true,
+    profile: publicProfile({ ...profile, selected: profile.id === metadata.current }),
+    hasUserinfo: downloaded.userinfo !== null,
+    message: downloaded.userinfo ? '已获取最新订阅流量信息' : '订阅服务器未返回流量信息（subscription-userinfo）',
+  };
 }
 
 export function inspectClashProfileFile(filePath, { env = process.env, name = '' } = {}) {

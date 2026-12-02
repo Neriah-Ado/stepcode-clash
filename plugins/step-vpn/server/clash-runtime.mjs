@@ -77,7 +77,7 @@ export function getClashControllerSummary(options = {}) {
   };
 }
 
-function controllerRequest(path, { method = 'GET', body, env = process.env, platform = process.platform, timeoutMs = 3500 } = {}) {
+function controllerRequest(path, { method = 'GET', body, env = process.env, platform = process.platform, timeoutMs = 3500, firstChunk = false } = {}) {
   const { controller } = readControllerConfig({ env, platform });
   if (!controller.configured) return { ok: false, error: 'controller-not-configured', reason: 'Clash 核心未配置 external-controller' };
   if (!controller.allowed) return { ok: false, error: 'controller-not-allowed', reason: controller.reason };
@@ -85,9 +85,11 @@ function controllerRequest(path, { method = 'GET', body, env = process.env, plat
   const payload = body === undefined ? '' : JSON.stringify(body);
   return new Promise((resolvePromise) => {
     let settled = false;
+    let chunkTimer = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
+      if (chunkTimer) clearTimeout(chunkTimer);
       resolvePromise(result);
     };
     const request = transport.request({
@@ -112,6 +114,24 @@ function controllerRequest(path, { method = 'GET', body, env = process.env, plat
           return;
         }
         chunks.push(chunk);
+        if (firstChunk) {
+          // /memory 等流式接口不会结束响应且首帧为 0，取约 1s 内的最后一帧
+          const lines = Buffer.concat(chunks).toString('utf8').split('\n').map((line) => line.trim()).filter(Boolean);
+          const settleStream = () => {
+            request.destroy();
+            if (!lines.length) {
+              finish({ ok: true, status: response.statusCode, data: {} });
+              return;
+            }
+            try {
+              finish({ ok: true, status: response.statusCode, data: JSON.parse(lines[lines.length - 1]) });
+            } catch {
+              finish({ ok: false, error: 'controller-invalid-json', reason: 'Clash 控制器返回了无效 JSON' });
+            }
+          };
+          if (lines.length >= 2) settleStream();
+          else if (!chunkTimer) chunkTimer = setTimeout(settleStream, 1200);
+        }
       });
       response.on('error', () => finish({ ok: false, error: 'controller-response-failed', reason: '读取 Clash 控制器响应失败' }));
       response.on('end', () => {
@@ -176,7 +196,7 @@ export function getClashConnections(options = {}) {
 }
 
 export function getClashMemory(options = {}) {
-  return controllerRequest('/memory', options);
+  return controllerRequest('/memory', { ...options, firstChunk: true });
 }
 
 export function getClashRules(options = {}) {

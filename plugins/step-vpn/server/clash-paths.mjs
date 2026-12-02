@@ -14,6 +14,7 @@ export function getClashPaths({ env = process.env } = {}) {
     importsMetadata: join(dataDir, 'imports.json'),
     profilesDir: join(dataDir, 'profiles'),
     profilesMetadata: join(dataDir, 'profiles.json'),
+    usagePath: join(dataDir, 'usage.json'),
     settingsPath: join(dataDir, 'settings.json'),
     coreDir: join(dataDir, 'core'),
     coreRuntimeConfig: join(dataDir, 'core', 'runtime.yaml'),

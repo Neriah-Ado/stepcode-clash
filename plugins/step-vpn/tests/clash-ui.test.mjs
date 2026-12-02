@@ -5,6 +5,8 @@ import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { closeClashUiServer, openClashUi, startClashUiServer } from '../server/clash-ui.mjs';
+import { parseSubscriptionUserinfo } from '../server/clash-profiles.mjs';
+import { getWeekUsage, recordUsageTotals } from '../server/clash-usage.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'step-vpn-clash-ui-'));
@@ -166,4 +168,100 @@ test('openClashUi 返回 StepCode 内置浏览器地址且不泄露令牌', asyn
   assert.match(result.browserUrl, /^http:\/\/127\.0\.0\.1:\d+\/$/u);
   assert.equal(result.browserUrl.includes('#'), false);
   assert.equal(JSON.stringify(result).includes('token'), false);
+});
+
+test('订阅链接导入捕获 subscription-userinfo 并支持刷新流量', async (t) => {
+  const { env } = fixture(t);
+  const yaml = 'proxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n';
+  let userinfoHeader = 'upload=1073741824; download=5368709120; total=107374182400; expire=1893456000';
+  const subscription = http.createServer((request, response) => {
+    response.setHeader('content-type', 'application/yaml');
+    response.setHeader('subscription-userinfo', userinfoHeader);
+    response.end(yaml);
+  });
+  await new Promise((resolvePromise) => subscription.listen(0, '127.0.0.1', resolvePromise));
+  t.after(() => new Promise((resolvePromise) => subscription.close(resolvePromise)));
+  const subscriptionUrl = `http://127.0.0.1:${subscription.address().port}/sub.yaml`;
+
+  assert.equal(parseSubscriptionUserinfo(''), null);
+  assert.equal(parseSubscriptionUserinfo('not-a-header'), null);
+  const parsed = parseSubscriptionUserinfo(userinfoHeader);
+  assert.equal(parsed.used, 6442450944);
+  assert.equal(parsed.remaining, 100931731456);
+
+  const instance = await startClashUiServer({ env, platform: 'win32' });
+  const { cookie } = await session(instance);
+  const headers = { 'Content-Type': 'application/json', Cookie: cookie };
+
+  const blocked = await fetch(`${instance.url}api/import-url`, {
+    method: 'POST', headers, body: JSON.stringify({ url: subscriptionUrl }),
+  });
+  assert.equal(blocked.status, 400);
+  assert.match((await blocked.json()).reason, /私网/u);
+
+  const imported = await (await fetch(`${instance.url}api/import-url`, {
+    method: 'POST', headers, body: JSON.stringify({ url: subscriptionUrl, name: '流量订阅', allowPrivate: true }),
+  })).json();
+  assert.equal(imported.imported, true);
+  assert.equal(imported.profile.userinfo.upload, 1073741824);
+  assert.equal(imported.profile.userinfo.download, 5368709120);
+  assert.equal(imported.profile.userinfo.total, 107374182400);
+  assert.equal(imported.profile.userinfo.expire, 1893456000);
+  assert.equal(imported.profile.userinfo.used, 6442450944);
+  assert.equal(imported.profile.userinfo.remaining, 100931731456);
+  assert.ok(imported.profile.userinfoUpdatedAt);
+
+  const listed = await (await fetch(`${instance.url}api/profiles`, { headers: { Cookie: cookie } })).json();
+  assert.equal(listed.profiles[0].userinfo.remaining, 100931731456);
+
+  userinfoHeader = 'upload=2147483648; download=6442450944; total=107374182400; expire=1893456000';
+  const refreshed = await (await fetch(`${instance.url}api/profiles/refresh-traffic`, {
+    method: 'POST', headers, body: JSON.stringify({ id: imported.profile.id }),
+  })).json();
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.hasUserinfo, true);
+  assert.equal(refreshed.profile.userinfo.used, 8589934592);
+  assert.equal(refreshed.profile.userinfo.remaining, 98784247808);
+
+  const fileProfile = await (await fetch(`${instance.url}api/import`, {
+    method: 'POST', headers, body: JSON.stringify({ name: 'Local', content: yaml }),
+  })).json();
+  assert.equal(fileProfile.profile.userinfo, null);
+  const fileRefresh = await fetch(`${instance.url}api/profiles/refresh-traffic`, {
+    method: 'POST', headers, body: JSON.stringify({ id: fileProfile.profile.id }),
+  });
+  assert.equal(fileRefresh.status, 400);
+});
+
+test('用量统计按天记录增量并返回最近一周', async (t) => {
+  const { dataDir, env } = fixture(t);
+  const GiB = 1024 * 1024 * 1024;
+  const now = Date.now();
+  const first = recordUsageTotals({ uploadTotal: 1 * GiB, downloadTotal: 4 * GiB }, { env, now });
+  assert.equal(first.upload, 1 * GiB);
+  assert.equal(first.download, 4 * GiB);
+  const delta = recordUsageTotals({ uploadTotal: 1.5 * GiB, downloadTotal: 6 * GiB }, { env, now: now + 4000 });
+  assert.equal(delta.upload, 0.5 * GiB);
+  assert.equal(delta.download, 2 * GiB);
+  assert.equal(recordUsageTotals({ uploadTotal: 1.6 * GiB, downloadTotal: 6 * GiB }, { env, now: now + 5000 }), null);
+  const restarted = recordUsageTotals({ uploadTotal: 0.25 * GiB, downloadTotal: 0.5 * GiB }, { env, now: now + 10000 });
+  assert.equal(restarted.upload, 0.25 * GiB);
+  assert.equal(restarted.download, 0.5 * GiB);
+
+  const week = getWeekUsage({ env });
+  assert.equal(week.ok, true);
+  assert.equal(week.days.length, 7);
+  assert.equal(week.days[6].today, true);
+  assert.equal(week.days[0].today, false);
+  assert.equal(week.totalUpload, 1.75 * GiB);
+  assert.equal(week.totalDownload, 6.5 * GiB);
+  assert.equal(week.total, 8.25 * GiB);
+  const stored = JSON.parse(readFileSync(join(dataDir, 'usage.json'), 'utf8'));
+  assert.equal(Object.keys(stored.days).length, 1);
+
+  const instance = await startClashUiServer({ env, platform: 'win32' });
+  const { cookie } = await session(instance);
+  const usage = await (await fetch(`${instance.url}api/usage`, { headers: { Cookie: cookie } })).json();
+  assert.equal(usage.days.length, 7);
+  assert.equal(usage.total, 8.25 * GiB);
 });
